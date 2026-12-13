@@ -1,10 +1,10 @@
 # HANDOFF-50: SettleSafe (written at the 50% mark of the 5-hour usage window)
 
-Generated 2026-12-14 02:15 IST from commit 421d0f1. Standalone: read all of it.
+Generated 2026-12-14 03:18 IST from commit fe16826. Standalone: read all of it.
 Contains no secrets (locations only). Conventions: commit + push after every task, **no Co-Authored-By /
 Claude attribution lines**, check `git diff --cached | grep -iE "password|token|secret"` before committing.
 
-**In flight right now:** E1 fault experiment running on the VM (run-e1.sh, ~60 min left); then E4 HPA load test; report/results already drafted
+**In flight right now:** nothing: all build work (B0-B7 experiments, D1-D7, docs) is done; only the user's tasks remain (budget alerts, demo recording + rehearsal, form)
 
 ---
 
@@ -185,24 +185,15 @@ never change). **Never put secrets in git.** All values below are locations, not
 - **Builds:** #26 user drill (fallback high, approved, failed closed at the API canary because Filebeat was down);
   #27 high (approved by Claude) shipped; #28 false p95 failure (fixed); #29 high, approved by Claude.
 
-## 6. What is left (in this order) — as of 2026-12-14 02:20 IST
-DEPTH D1–D7 are done. Docs: `report.md`, `runbook.md`, `demo-script.md`, `form-text.md` written; `results.md` has
-E2, E3, E5, E6, E7 final and E1 partial. Remaining:
-1. **E1** is running on the VM (`/opt/settlesafe-data/run-e1.sh`, log `/opt/settlesafe/reports/e1-run.out`, prints
-   `E1-DONE` at the end; 15 fault runs (TAG e1f) and 8 clean runs (TAG e1c), ~3 min each). When done:
-   - `scp ci/scripts/collect_results.py ss:/opt/settlesafe-data/`
-   - on the VM, `/opt/settlesafe-ci/venv/bin/python collect_results.py --faults /opt/settlesafe/reports/fault_experiment.jsonl --out-dir results-out`
-   - copy `results-out/*.json` into `docs/results/` and fill the E1 table in `results.md` from `e1_faults.json`
-     (rows tagged e1f-/e1c-): caught per layer, false rollbacks on clean (target 0), 0 duplicates, bucket-0 leftovers 0.
-   - Note: the E7 mutant rows are in the same file.
-   - Note: rounding-drift run 1 also tripped `volume_baseline`.
-2. **E4** (after E1, so the canary runs don't compete):
-   - `kubectl -n settlesafe get hpa -w` while running the load Job `deploy/k8s/jobs/load-spike.yaml` (RATE=400, 5 min).
-   - Record replicas over time, p95 and throughput from `gen.summary` in ES, against the 2-replica baseline.
-   - Fill the E4 section of `results.md`.
-3. Update the E1/E4 lines in `report.md` §6 and tick B7 items in PROGRESS.
-4. The user records the demo and rehearses (Gate 5). Demo approvals are the user's; Claude may approve test-phase
-   Jenkins inputs only after the blocking checks pass (log each in PROGRESS).
+## 6. What is left — as of 2026-12-14 03:20 IST
+All of CORE B0–B6, DEPTH D1–D7 and the B7 experiments E1–E7 are done. The docs (`results.md`, `report.md`,
+`runbook.md`, `demo-script.md`, `form-text.md`) are final. Remaining, all the user's:
+1. Azure budget alerts ($30/$60) in the portal.
+2. (Webhook verified working.)
+3. Record the demo (full + per-scene clips) following `docs/demo-script.md`, then rehearse twice over Meet (Gate 5).
+   Demo approvals are the user's.
+4. Paste `docs/form-text.md` into the course form.
+Optional for an implementer: polish only. No new features; FREEZE applies.
 
 ## 7. Known issues and lessons
 - Jenkins: after a jenkins-role restart, job-dsl jobs may need POST `/reload` to appear. A new job's first build
@@ -222,8 +213,8 @@ E2, E3, E5, E6, E7 final and E1 partial. Remaining:
 ## Live status snapshot (VM)
 
 ```
-VM time: Mon Dec 14 02:15:00 IST 2026
- 02:15:00 up  3:58,  3 users,  load average: 4.49, 4.21, 4.32
+VM time: Mon Dec 14 03:18:11 IST 2026
+ 03:18:11 up  5:01,  2 users,  load average: 3.27, 3.58, 4.24
 kube-system deployment.apps/coredns 1/1 1
 kube-system deployment.apps/local-path-provisioner 1/1 1
 kube-system deployment.apps/metrics-server 1/1 1
@@ -232,29 +223,29 @@ settlesafe deployment.apps/payments-api 2/2 2
 settlesafe deployment.apps/payments-api-canary 1/1 1
 settlesafe deployment.apps/txn-generator 1/1 1
 vault deployment.apps/vault-agent-injector 1/1 1
-settlesafe statefulset.apps/postgres 1/1 3h24m
-vault statefulset.apps/vault 1/1 33m
+settlesafe statefulset.apps/postgres 1/1 4h27m
+vault statefulset.apps/vault 1/1 97m
 observability daemonset.apps/filebeat 1 1
 settlesafe cronjob.batch/recon * *
 settlesafe cronjob.batch/settlement-stable */2 *
 settlesafe horizontalpodautoscaler.autoscaling/payments-api Deployment/payments-api cpu:
 non-Running pods (excluding finished Jobs):
-settlesafe      recon-29953245-hb8fm                                   0/1   Init:0/1    0     0s
+observability   filebeat-rgb4k                                         0/1   OOMKilled   7 (6m27s ago)   113m
 Vault sealed: false
 ml-service: {"testsel":"testsel_v3","risk":"risk_lr_v1","project":"risk_project_v1"}
-settlesafe-main #35 RUNNING 6ca0251: docs: course form text (landed features only); PROGRESS B7 docs status risk 0.4814 &rarr;  medium  &middot; tests 251/251 (full)  l
-settlesafe-main #34 SUCCESS aa04637: docs: runbook (restart/unseal, jobs, approvals, drills, canary by hand, experiments, failure modes) risk 0.5491 &rarr;  medium  &mi
-settlesafe-main #33 SUCCESS 9c71af7: docs: handoff context remaining work after DEPTH risk 0.1437 &rarr;  low  &middot; tests 212/249 (model)  earlier changes to these 
-settlesafe-main #32 SUCCESS 87db125: PROGRESS: D4 promoted/refused models, D7 E6/E7 results risk 0.1664 &rarr;  low  &middot; tests 212/249 (model)  lines added = 14 lo
+settlesafe-main #39 RUNNING fe16826: PROGRESS: webhook verified risk 0.4087 &rarr;  medium  &middot; tests 250/251 (model)  lines added = 155 raises risk (+0.74); days 
+settlesafe-main #38 SUCCESS 10c2223: results: E1 final (15/15 faults stopped, 0/8 false rollbacks, per-layer detection) risk 0.2665 &rarr;  low  &middot; tests 227/251 
+settlesafe-main #37 SUCCESS 18217bd: B7: E4 HPA experiment script (baseline pinned at 2 vs HPA 2-6, RATE=400), queued after E1 risk 0.2821 &rarr;  low  &middot; tests 2
+settlesafe-main #36 SUCCESS b0d04bf: PROGRESS: B7 report, E3/E5 done risk 0.6833 &rarr;  medium  &middot; tests 250/251 (model)  lines added = 1953 raises risk (+2.03);
 settlesafe-ml #3 SUCCESS testsel_v4: refused (APFD 0.9463 vs 0.9470 (-0.0007) below the +0.01 bar)
 settlesafe-ml #2 SUCCESS testsel_v3: PROMOTED (APFD 0.9470 vs 0.9238 (+0.0232))
 settlesafe-ml #1 FAILURE 
 settlesafe-nightly #1 SUCCESS failing 0, missed by selection 0 (full)
 E1 log tail:
-=== rounding-drift (run 1) image=settlesafe-fault:rounding-drift-bd3b7aa id=e1f-roundingdrift-1
-{"branch":"rounding-drift","run":1,"canary_job":"SuccessCriteriaMet Complete","gate_exit":1,"verdict":"fail","failed_checks":["recon","shadow_diff","volume_baseline"],"batch_status":"voided","live_dup
-=== timezone-slip (run 1) image=settlesafe-fault:timezone-slip-c449d64 id=e1f-timezoneslip-1
-fault_experiment.jsonl rows: 17
+=== clean (run 8) image=hades504/settlesafe:37-18217bd id=e1c-clean-8
+{"branch":"clean","run":8,"canary_job":"SuccessCriteriaMet Complete","gate_exit":0,"verdict":"pass","failed_checks":[],"batch_status":"released","live_duplicate_keys":0,"bucket0_unsettled_before_scope
+E1-DONE
+fault_experiment.jsonl rows: 38
 ```
 
 ---
@@ -330,7 +321,7 @@ fault_experiment.jsonl rows: 17
 ### B3 Pipeline (4 h): PLAN §5, §6.4
 - [x] Ansible `jenkins` (JCasC: admin, `dockerhub` credential, job `settlesafe-main` with githubPush + pollSCM fallback; plugins; CI venv; kubeconfig) + `app_deploy`
 - [x] Jenkinsfile stages 1, 5–8, 11–13 (full suite; Docker Hub creds temporarily in Jenkins). Every stage's commands were run by hand as the `jenkins` user on the VM: 170 tests passed against the CI Postgres, image `hades504/settlesafe:b3test-1` pushed, migrate Job complete, rolling update with **91 probes / 0 errors**, CronJobs + generator promoted
-- [ ] GitHub webhook → `http://<IP>:8080/github-webhook/`
+- [x] GitHub webhook → `http://<IP>:8080/github-webhook/` (verified 03:20 IST: active, push events, last delivery 200; builds show "Started by GitHub push")
 - [x] Filebeat DaemonSet → Logstash (app-logs ≈ 10k docs, settlement/recon results indexed); `post_event.py`, `ship_junit.py`, `zero_downtime_check.py` (+ 7 unit tests)
 
 **Gate 1 (20 marks):** banner push → webhook → tests → Docker Hub → rolling deploy → refresh shows the new build; logs in Kibana; 0 generator errors → [x] 2026-12-13 23:21 IST: build #2 (`2-ef8487f`, 71 s): lint, 171 tests, image pushed with Vault creds, migrate, rollout 121 probes / 0 errors, `/version` shows the new banner; webhook deliveries 200 (first job build had to be manual, see runbook)
@@ -434,11 +425,16 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
     (verified money stays released; held money is rejected + re-settled). Results in `/opt/settlesafe/reports/fault_experiment.jsonl` on the VM.
 
 ### B7 Evaluate + report + record (5 h, reserved)
-- [~] E1–E5 (+ E6/E7 if landed) → `docs/results.md`
-  - E1 running on the VM since ~02:10 IST: `/opt/settlesafe-data/run-e1.sh` (3 × 5 faults, TAG e1f; then 8 clean, TAG
+- [x] E1–E7 → `docs/results.md` (all final 2026-12-14 03:20 IST)
+  - **E1 ✓ (03:00 IST): 15/15 fault runs stopped + voided, 8/8 clean released (0 false rollbacks), bucket 0 settled
+    once in all 23; shadow 15/15, recon 9/15, self-checks 6/15, baseline 5/15.** Ran via `/opt/settlesafe-data/run-e1.sh` (3 × 5 faults, TAG e1f; then 8 clean, TAG
     e1c) → `/opt/settlesafe/reports/fault_experiment.jsonl`, log `reports/e1-run.out` (ends with E1-DONE, ~70 min).
+  - **E4 ✓ (03:15 IST): HPA 2→6 in ≤31 s, back to 2 after; p95 793→657 ms; 256→272 req/s (single node CPU-bound);
+    0 errors / 127,847 requests.** Was queued 02:20 IST: `/opt/settlesafe-data/run-e4.sh` (= `ci/scripts/hpa_experiment.sh`) starts after E1-DONE;
+    output `/opt/settlesafe/reports/e4/` (baseline/hpa replicas.tsv + summary.jsonl, log ends E4-DONE).
+  - E3 ✓ (32 builds), E5 ✓ (26 deploys, 12,699 probes, 0 errors) in results.md; HANDOFF-50 written 02:15 IST.
   - Collector: `python -m ci.scripts.collect_results` (run in /opt/settlesafe on the VM) → docs/results/e1/e3/e5 json.
-- [~] `docs/report.md` (todo), `runbook.md` ✓, `demo-script.md` ✓, `results.md` (draft), `form-text.md` ✓; course form text (PLAN §10, only claims that landed)
+- [x] `docs/report.md` ✓, `runbook.md` ✓, `demo-script.md` ✓, `results.md` ✓ (final), `form-text.md` ✓; course form text (PLAN §10, only claims that landed)
 - [ ] Record the full demo + per-scene clips
 - [ ] Rehearse ×2 over Meet
 
@@ -505,23 +501,42 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
 Every number here comes from a script in the repo, run on the project VM. Raw data is in `docs/results/` and
 `/opt/settlesafe/reports/fault_experiment.jsonl` on the VM.
 
-### E1: Which gate layer catches which silent fault? *(running: 3 × 5 faults + 8 clean, results pending)*
-Setup: `ci/scripts/fault_experiment.sh 3 skip-half rounding-drift timezone-slip dup-on-retry open-window`, then `… 8 clean`.
+### E1: Which gate layer catches which silent fault?
+Setup: `ci/scripts/fault_experiment.sh 3 skip-half rounding-drift timezone-slip dup-on-retry open-window` (TAG e1f),
+then `… 8 clean` (TAG e1c), run 2026-12-14 02:10–03:00 IST.
 - Each run is a real settlement canary on bucket 0 (10% of merchants) with payouts held.
 - The judge Jobs run the stable image.
 - Afterwards, SQL checks for live duplicate payouts and for bucket-0 transactions left unsettled.
+- Raw rows: `/opt/settlesafe/reports/fault_experiment.jsonl` (VM) and `docs/results/e1_faults.json`.
 
-Each fault passes all tests and its canary Job reports **Completed** in Kubernetes, so a standard error/latency canary
-would release it. Results from the first rounds (Gate 3, D6):
+Every fault passes the full test suite, and in **all 15 fault runs Kubernetes reported the canary Job `Complete`**.
+A standard error/latency canary would have released every one.
 
-| Fault | Bug | Caught by (failed checks) | Batch | Bucket 0 settled once |
-|---|---|---|---|---|
-| skip-half | pagination stops after page 1 | count, amount, checksum, recon, shadow | voided | yes |
-| rounding-drift | per-txn float fee | recon, shadow | voided | yes |
-| timezone-slip | "now" read as UTC on an IST host → settles 0 of 0 | shadow, volume baseline (self-checks pass) | voided | yes |
-| dup-on-retry | page-wise settle + own-batch retry under a page key | duplicates, recon, shadow | voided | yes |
-| open-window | SCOPE_END taken as the window to settle *through* | shadow, volume baseline | voided | yes |
-| clean | — | — (PASS) | released | yes |
+| Fault (3 runs each) | Bug | Gate layers that failed (runs) | Verdict | Batch | Duplicates left | Bucket-0 txns left | Run time (mean) |
+|---|---|---|---|---|---|---|---|
+| skip-half | pagination stops after page 1 | count, amount, checksum, recon, shadow (3/3) | 3/3 FAIL | voided | 0 | 0 | 113 s |
+| rounding-drift | per-txn float fee | recon, shadow (3/3); volume baseline (1/3) | 3/3 FAIL | voided | 0 | 0 | 97 s |
+| timezone-slip | "now" read as UTC on an IST host → settles 0 of 0 | **shadow, volume baseline only (3/3); self-checks pass** | 3/3 FAIL | voided | 0 | 0 | 95 s |
+| dup-on-retry | page-wise settle + own-batch retry under a page key | duplicates, recon, shadow (3/3) | 3/3 FAIL | voided | 0 | 0 | 102 s |
+| open-window | SCOPE_END taken as a window to settle through | **shadow (3/3); volume baseline (1/3); self-checks and recon pass** | 3/3 FAIL | voided | 0 | 0 | 197 s* |
+| **clean** (8 runs) | — | none | **8/8 PASS** | released | 0 | 0 | 101 s |
+
+\* open-window waits for one extra window boundary.
+
+**Result: 15/15 faulty releases stopped, 0/8 false rollbacks; bucket 0 was settled exactly once in all 23 runs.**
+
+Detection per layer, across the 15 fault runs:
+
+| Layer | Fault runs it caught |
+|---|---|
+| Self-checks (count / amount / checksum / duplicates) | 6/15 (skip-half, dup-on-retry) |
+| Independent recompute (recon) | 9/15 |
+| Shadow diff against the stable image | **15/15** |
+| Volume baseline (needs a human, never blocks on its own) | 5/15 |
+
+The two scope faults (timezone-slip, open-window) are self-consistent: the candidate settles a wrong set correctly. Only
+the layers judged by the stable image (the shadow diff and the baseline) see them. That is the case for running the
+judges on the stable image.
 
 ### E2: Does the risk model beat chance?
 Data: ApacheJIT, 106,674 commits, time-ordered 80/20 split. Features: Kamei metrics.
@@ -556,7 +571,32 @@ Findings:
 - The nightly full run (`settlesafe-nightly` #1) found **0 misses**: no failing test was ever skipped by a plan.
 - Offline, the model's ranking reaches the first failing test far earlier than random (E6).
 
-### E4: Does the API scale? *(pending: RATE=400 for 5 min after E1)*
+### E4: Does the API scale?
+Setup: `ci/scripts/hpa_experiment.sh`, a load Job at RATE=400 with CONCURRENCY=150 and a new connection per request,
+on top of the normal 20 tps. It ran 2026-12-14 03:01–03:15 IST, in two phases:
+1. the HPA pinned at max 2 replicas (the baseline) for 3 min;
+2. the HPA restored (2–6 replicas, CPU target 60%) for 5 min.
+
+The replica count was sampled every 15 s. Raw data: `docs/results/e4/`.
+
+| | Fixed 2 replicas | HPA 2 → 6 |
+|---|---|---|
+| Replicas | 2 | **6** (desired 6 at the first sample, all 6 Ready within 31 s); back to 2 within ~1 min of the load ending |
+| API CPU (% of request) | 220–339% (saturated) | ~90–120% |
+| Throughput achieved | 256 req/s | 272 req/s (+6%) |
+| p95 latency (median of the 10 s windows) | 793 ms | **657 ms (−17%)** |
+| p95 worst 10 s window | 1,560 ms | 1,347 ms |
+| Requests / errors (non-2xx + connection) | 46,177 / **0** | 81,670 / **0** |
+
+Findings:
+- The HPA works as configured. It scaled out to the maximum under load and back in afterwards, and every one of the
+  127,847 requests succeeded, including those served while pods were being added and removed.
+- The gain is modest, and neither phase reached the target 400 req/s. Everything runs on one 4-vCPU node that the API
+  shares with Postgres, Elasticsearch, Jenkins and the load generator itself (the generator is limited to 1.5 CPU). Once
+  the node is saturated, extra pods can only share the same CPU.
+- On a multi-node cluster, throughput should grow with the replica count. That is listed under future work.
+- The HPA phase began while CPU was still high from the baseline phase, so its scale-up time is measured from a hot
+  start.
 
 ### E5: Zero downtime?
 Source: `docs/results/e5_deploys.json`. The prober polls `/version` through the Service during every rollout.

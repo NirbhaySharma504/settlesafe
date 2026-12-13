@@ -85,3 +85,13 @@ def test_zero_downtime_reaches_target(server):
 def test_zero_downtime_counts_errors():
     r = zero_downtime_check.run("http://127.0.0.1:1", "x", timeout_s=0.3, interval=0.05)
     assert not r["reached"] and r["errors"] >= 1
+
+
+def test_zero_downtime_stop_file(server, tmp_path):
+    url, _ = server
+    stop = tmp_path / "stop"
+    import threading
+
+    threading.Timer(0.3, stop.touch).start()
+    r = zero_downtime_check.run(url, "new1234", timeout_s=10, interval=0.01, settle_s=0.01, stop_file=str(stop))
+    assert r["reached"] and r["errors"] == 0 and r["duration_s"] >= 0.3

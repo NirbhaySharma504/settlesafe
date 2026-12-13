@@ -1,0 +1,44 @@
+# API canary (PLAN §4.13): one pod of the candidate image behind the same Service (selector app=payments-api),
+# told apart by track=canary in its labels and its request logs. envsubst vars: IMAGE BUILD
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-api-canary
+  namespace: settlesafe
+  labels: { app: payments-api-canary, build: "${BUILD}" }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: payments-api, track: canary } }
+  template:
+    metadata:
+      labels: { app: payments-api, track: canary }
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: settlesafe-app
+        vault.hashicorp.com/agent-requests-cpu: 10m
+        vault.hashicorp.com/agent-limits-cpu: 100m
+        vault.hashicorp.com/agent-requests-mem: 32Mi
+        vault.hashicorp.com/agent-limits-mem: 64Mi
+        vault.hashicorp.com/agent-inject-secret-db: secret/data/settlesafe/db
+        vault.hashicorp.com/agent-inject-template-db: |
+          {{- with secret "secret/data/settlesafe/db" -}}{{ .Data.data.dsn }}{{- end }}
+    spec:
+      serviceAccountName: settlesafe
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: api
+          image: ${IMAGE}
+          envFrom: [{ configMapRef: { name: app-config } }]
+          env:
+            - { name: SERVICE_NAME, value: payments-api }
+            - { name: TRACK, value: canary }
+          ports: [{ containerPort: 8000, name: http }]
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 3
+            failureThreshold: 2
+          lifecycle:
+            preStop: { exec: { command: ["sleep", "5"] } }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }

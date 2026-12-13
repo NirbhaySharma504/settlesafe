@@ -213,17 +213,61 @@ pipeline {
       }
     }
     stage('API rollout') {
+      // PLAN §3.5, §4.13: tier low → rolling update. Medium/high → one canary pod of the new image behind the same
+      // Service, baked 60/180 s and judged on ES request logs (canary vs stable), then the rolling update.
       when { expression { env.GIT_BRANCH in ['origin/main', 'main'] } }
       steps {
-        sh '''
-          "$VENV/bin/python" -m ci.scripts.zero_downtime_check --url "$API_URL" --until-version "$SHA7" \
-              --timeout 300 --out reports/zero_downtime.json &
-          PROBE=$!
-          kubectl -n "$NS" set image deploy/payments-api api="$IMAGE"
-          kubectl -n "$NS" annotate deploy/payments-api kubernetes.io/change-cause="build $TAG: ${COMMIT_MSG}" --overwrite
-          kubectl -n "$NS" rollout status deploy/payments-api --timeout=300s
-          wait $PROBE
-        '''
+        script {
+          if (env.TIER == 'low') {
+            sh '''
+              "$VENV/bin/python" -m ci.scripts.zero_downtime_check --url "$API_URL" --until-version "$SHA7" \
+                  --timeout 300 --out reports/zero_downtime.json &
+              PROBE=$!
+              kubectl -n "$NS" set image deploy/payments-api api="$IMAGE"
+              kubectl -n "$NS" annotate deploy/payments-api kubernetes.io/change-cause="build $TAG: ${COMMIT_MSG}" --overwrite
+              kubectl -n "$NS" rollout status deploy/payments-api --timeout=300s
+              wait $PROBE
+            '''
+          } else {
+            env.BAKE_S = env.TIER == 'high' ? '180' : '60'
+            int rc = sh(returnStatus: true, script: '''
+              set +e
+              rm -f reports/.probe-stop
+              "$VENV/bin/python" -m ci.scripts.zero_downtime_check --url "$API_URL" --until-version "$SHA7" \
+                  --stop-file reports/.probe-stop --timeout 900 --out reports/zero_downtime.json &
+              PROBE=$!
+              export BUILD="$BUILD_NUMBER"
+              envsubst '$IMAGE $BUILD' < deploy/k8s/jobs/api-canary.yaml | kubectl apply -f -
+              if kubectl -n "$NS" rollout status deploy/payments-api-canary --timeout=180s; then
+                SINCE=$(date -u +%FT%TZ)
+                echo "API canary ready at $SINCE; baking ${BAKE_S}s"
+                kubectl -n "$NS" get pods -l app=payments-api -L track
+                sleep "$BAKE_S"; sleep 15   # + time for Filebeat -> Logstash -> ES
+                "$VENV/bin/python" -m ci.scripts.api_canary_check --es "$ES_URL" --since "$SINCE" --out reports/api_canary.json
+                RC=$?
+              else
+                echo '{"verdict": "fail", "failed_checks": ["canary_not_ready"]}' > reports/api_canary.json
+                RC=2
+              fi
+              if [ "$RC" -eq 0 ]; then
+                kubectl -n "$NS" set image deploy/payments-api api="$IMAGE"
+                kubectl -n "$NS" annotate deploy/payments-api kubernetes.io/change-cause="build $TAG: ${COMMIT_MSG}" --overwrite
+                kubectl -n "$NS" rollout status deploy/payments-api --timeout=300s || RC=4
+              fi
+              kubectl -n "$NS" delete deploy/payments-api-canary --wait=true
+              touch reports/.probe-stop; wait $PROBE
+              exit $RC
+            ''')
+            def ac = readJSON file: 'reports/api_canary.json'
+            env.API_CANARY_VERDICT = ac.verdict
+            if (rc != 0) {
+              env.FAILURE_CLASS = 'api_canary'
+              env.ROLLBACK_REASON = "API canary ${ac.verdict}: ${ac.failed_checks}"
+              currentBuild.description = "${env.SHA7}: API CANARY FAILED ${ac.failed_checks}"
+              error("API canary failed ${ac.failed_checks}: canary removed, stable version kept.")
+            }
+          }
+        }
       }
     }
     stage('Promote batch images') {
@@ -266,6 +310,7 @@ pipeline {
                     rollback_reason: env.ROLLBACK_REASON]
           if (fileExists('reports/settlement_canary.json')) { ev.settlement_canary = readJSON(file: 'reports/settlement_canary.json') }
           if (fileExists('reports/zero_downtime.json')) { ev.zero_downtime = readJSON(file: 'reports/zero_downtime.json') }
+          if (fileExists('reports/api_canary.json')) { ev.api_canary = readJSON(file: 'reports/api_canary.json') }
           writeJSON file: 'reports/deploy_event.json', json: ev
           sh '"$VENV/bin/python" -m ci.scripts.post_event ci.deploy --json reports/deploy_event.json || true'
         }

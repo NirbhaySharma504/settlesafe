@@ -50,16 +50,27 @@ def explain(bundle: dict, x: list[float], top: int = 3) -> list[str]:
     return out
 
 
-def score_change(change: dict, model_path: Path = DEFAULT_MODEL) -> dict:
+def score_change(change: dict, model_path: Path = DEFAULT_MODEL, project_path: Path | None = None) -> dict:
+    """JIT risk (+ the two-stage project model when `project_path` exists: risk = max of the two)."""
     g_tier, g_reasons = guardrail_tier(change)
     try:
         bundle = load_model(model_path)
         x = [max(0.0, float(change[f])) for f in JIT_FEATURES]
         p = float(bundle["calibrated"].predict_proba([x])[0, 1])
         th = bundle.get("thresholds", {"low": 0.30, "high": 0.70})
-        m_tier = tier_for(p, th["low"], th["high"])
         reasons = explain(bundle, x)
         version, fallback = bundle.get("version", "unknown"), False
+        if project_path is not None and Path(project_path).exists():
+            import joblib
+
+            from ml.risk.two_stage import project_score
+            project = joblib.load(project_path)
+            prior, p2 = project_score(project, bundle, change)
+            version = f"{version}+{project.get('version')}"
+            if p2 > p:
+                reasons = [f"project model (mutation corpus) {p2:.2f} > JIT prior {prior:.2f}", *reasons]
+            p = max(p, p2)
+        m_tier = tier_for(p, th["low"], th["high"])
     except Exception as exc:  # fail safe, never fail the build
         p, m_tier, version, fallback = None, "high", None, True
         reasons = [f"risk model unavailable ({type(exc).__name__}: {exc}); defaulting to the safest tier"]

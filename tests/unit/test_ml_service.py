@@ -83,3 +83,21 @@ def test_select_client_falls_back_to_heuristic_when_service_down(monkeypatch):
     out = sc.choose(["app/payments_api/main.py"], CHANGE, "low", "http://127.0.0.1:9", {})
     assert out["source"] == "heuristic" and "service_error" in out and out["mode"] in ("heuristic", "full")
     assert json.dumps(out)
+
+
+@pytest.mark.safety
+def test_two_stage_can_only_raise_risk(tmp_path):
+    from sklearn.dummy import DummyClassifier
+
+    from ml.risk.score import DEFAULT_MODEL, score_change
+    from ml.risk.two_stage import PROJECT_FEATURES
+    X = np.zeros((4, len(PROJECT_FEATURES)))
+    for p_const, name in ((1.0, "hi"), (0.0, "lo")):
+        clf = DummyClassifier(strategy="constant", constant=int(p_const)).fit(X, [0, 1, 0, 1])
+        joblib.dump({"version": f"proj_{name}", "calibrated": clf}, tmp_path / f"{name}.joblib")
+    base = score_change(CHANGE, DEFAULT_MODEL)
+    hi = score_change(CHANGE, DEFAULT_MODEL, tmp_path / "hi.joblib")
+    lo = score_change(CHANGE, DEFAULT_MODEL, tmp_path / "lo.joblib")
+    assert hi["score"] == 1.0 and hi["final_tier"] == "high" and "+proj_hi" in hi["model_version"]
+    assert lo["score"] == base["score"] and lo["final_tier"] == base["final_tier"]
+    assert score_change(CHANGE, DEFAULT_MODEL, tmp_path / "missing.joblib")["score"] == base["score"]

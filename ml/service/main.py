@@ -24,6 +24,7 @@ from ml.testsel import policy
 MODEL_DIR = Path(os.environ.get("MODEL_DIR", Path(__file__).resolve().parents[1] / "models"))
 RISK_MODEL = MODEL_DIR / os.environ.get("RISK_MODEL_FILE", "risk_lr_v1.joblib")
 TESTSEL_MODEL = MODEL_DIR / os.environ.get("TESTSEL_MODEL_FILE", "testsel_v1.joblib")
+PROJECT_MODEL = MODEL_DIR / os.environ.get("RISK_PROJECT_FILE", "risk_project_v1.joblib")  # optional stage 2
 
 app = FastAPI(title="settlesafe-ml")
 _testsel: dict | None = None
@@ -65,6 +66,9 @@ def model_info() -> dict:
     try:
         b = joblib.load(RISK_MODEL)
         info["risk"] = {"version": b.get("version"), "metrics": b.get("metrics")}
+        if PROJECT_MODEL.exists():
+            pb = joblib.load(PROJECT_MODEL)
+            info["risk"]["project"] = {"version": pb.get("version"), "metrics": pb.get("metrics")}
     except Exception as exc:
         info["risk"] = {"error": f"{type(exc).__name__}: {exc}"}
     try:
@@ -79,7 +83,7 @@ def model_info() -> dict:
 @app.post("/risk")
 def risk(req: RiskRequest) -> dict:
     t0 = time.perf_counter()
-    out = score_change(req.features, RISK_MODEL)
+    out = score_change(req.features, RISK_MODEL, PROJECT_MODEL)
     if out["fallback"]:
         raise HTTPException(503, out["reasons"][0])
     log("ml.predict", "risk", endpoint="/risk", model_version=out["model_version"], build=req.build,

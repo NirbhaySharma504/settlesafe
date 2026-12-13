@@ -32,6 +32,10 @@ data:
       - type: filestream
         id: settlesafe-containers
         prospector.scanner.symlinks: true
+        # many short-lived Job pods (canaries, recon every minute): close idle files, bound open harvesters
+        close.on_state_change.inactive: 2m
+        clean_removed: true
+        harvester_limit: 64
         paths:
           - /var/log/containers/*_settlesafe_*.log
           - /var/log/containers/*_ml_*.log
@@ -47,6 +51,7 @@ data:
               fields: [agent.ephemeral_id, agent.id, ecs, input, log.offset,
                        kubernetes.node.labels, kubernetes.namespace_labels, kubernetes.labels.controller-uid,
                        kubernetes.labels.batch_kubernetes_io/controller-uid]
+    queue.mem: { events: 2048, flush.min_events: 256, flush.timeout: 1s }
     output.logstash:
       hosts: ["${NODE_IP}:5044"]
     logging.level: warning
@@ -74,7 +79,7 @@ spec:
           securityContext: { runAsUser: 0 }
           resources:
             requests: { cpu: 50m, memory: 100Mi }
-            limits: { memory: 300Mi }
+            limits: { memory: 700Mi }
           volumeMounts:
             - { name: config, mountPath: /etc/filebeat.yml, subPath: filebeat.yml, readOnly: true }
             - { name: data, mountPath: /usr/share/filebeat/data }

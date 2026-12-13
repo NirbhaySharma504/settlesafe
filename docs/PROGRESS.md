@@ -118,9 +118,9 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
 
 ## DEPTH (only after Gate 4; order: D1 → D2 + D3 → D5 → D6 → D4 → D7)
 - [x] **D1** API canary (§4.13): `deploy/k8s/jobs/api-canary.yaml` + `ci/scripts/api_canary_check.py` (split by `track`; ≥ 30 requests with one 60 s extension; 5xx ≤ stable + 1 pp; p95 ≤ 1.5× + 50 ms; ES errors fail closed). Build #20 (medium): canary 244 requests, p95 0.7 ms vs stable 1,779 / 5.8 ms → PASS → rolling → canary deleted; 974 probes / 0 errors across the whole lifecycle. 0.3 h
-- [ ] **D2** mutation corpus (§4.10); start the background run, then do D5/D6 while it runs
+- [~] **D2** mutation corpus (§4.10): operators/refactors/generator/oracle/runner + tests + `settlesafe-mutation` job pushed. Run restarted 00:54 IST on the VM after fixing a /tmp lock-file permission bug that invalidated the first 114 rows (log `/opt/settlesafe-data/mutation-run.log`; ~40 min for 439 candidates)
 - [ ] **D5** Vault standalone + unseal + dynamic DB creds
-- [ ] **D6** faults `dup-on-retry`, `open-window`
+- [x] **D6** faults `dup-on-retry`, `open-window` pushed (both pass 231/231 tests, both oracle-bad without crashing). Canary: dup-on-retry → FAIL [duplicates, recon, shadow_diff], voided, bucket 0 once; open-window → (running, see `/opt/settlesafe/reports/fault_experiment.jsonl`)
 - [ ] **D3** test-failure model, two-stage risk, ml-service, clients + fallback chain, dashboard 4
 - [ ] **D4** `Jenkinsfile.ml` + registry + nightly
 - [ ] **D7** E6, E7 experiments

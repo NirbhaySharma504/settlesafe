@@ -3,23 +3,42 @@
 Every number here comes from a script in the repo, run on the project VM. Raw data is in `docs/results/` and
 `/opt/settlesafe/reports/fault_experiment.jsonl` on the VM.
 
-## E1: Which gate layer catches which silent fault? *(running: 3 × 5 faults + 8 clean, results pending)*
-Setup: `ci/scripts/fault_experiment.sh 3 skip-half rounding-drift timezone-slip dup-on-retry open-window`, then `… 8 clean`.
+## E1: Which gate layer catches which silent fault?
+Setup: `ci/scripts/fault_experiment.sh 3 skip-half rounding-drift timezone-slip dup-on-retry open-window` (TAG e1f),
+then `… 8 clean` (TAG e1c), run 2026-12-14 02:10–03:00 IST.
 - Each run is a real settlement canary on bucket 0 (10% of merchants) with payouts held.
 - The judge Jobs run the stable image.
 - Afterwards, SQL checks for live duplicate payouts and for bucket-0 transactions left unsettled.
+- Raw rows: `/opt/settlesafe/reports/fault_experiment.jsonl` (VM) and `docs/results/e1_faults.json`.
 
-Each fault passes all tests and its canary Job reports **Completed** in Kubernetes, so a standard error/latency canary
-would release it. Results from the first rounds (Gate 3, D6):
+Every fault passes the full test suite, and in **all 15 fault runs Kubernetes reported the canary Job `Complete`**.
+A standard error/latency canary would have released every one.
 
-| Fault | Bug | Caught by (failed checks) | Batch | Bucket 0 settled once |
-|---|---|---|---|---|
-| skip-half | pagination stops after page 1 | count, amount, checksum, recon, shadow | voided | yes |
-| rounding-drift | per-txn float fee | recon, shadow | voided | yes |
-| timezone-slip | "now" read as UTC on an IST host → settles 0 of 0 | shadow, volume baseline (self-checks pass) | voided | yes |
-| dup-on-retry | page-wise settle + own-batch retry under a page key | duplicates, recon, shadow | voided | yes |
-| open-window | SCOPE_END taken as the window to settle *through* | shadow, volume baseline | voided | yes |
-| clean | — | — (PASS) | released | yes |
+| Fault (3 runs each) | Bug | Gate layers that failed (runs) | Verdict | Batch | Duplicates left | Bucket-0 txns left | Run time (mean) |
+|---|---|---|---|---|---|---|---|
+| skip-half | pagination stops after page 1 | count, amount, checksum, recon, shadow (3/3) | 3/3 FAIL | voided | 0 | 0 | 113 s |
+| rounding-drift | per-txn float fee | recon, shadow (3/3); volume baseline (1/3) | 3/3 FAIL | voided | 0 | 0 | 97 s |
+| timezone-slip | "now" read as UTC on an IST host → settles 0 of 0 | **shadow, volume baseline only (3/3); self-checks pass** | 3/3 FAIL | voided | 0 | 0 | 95 s |
+| dup-on-retry | page-wise settle + own-batch retry under a page key | duplicates, recon, shadow (3/3) | 3/3 FAIL | voided | 0 | 0 | 102 s |
+| open-window | SCOPE_END taken as a window to settle through | **shadow (3/3); volume baseline (1/3); self-checks and recon pass** | 3/3 FAIL | voided | 0 | 0 | 197 s* |
+| **clean** (8 runs) | — | none | **8/8 PASS** | released | 0 | 0 | 101 s |
+
+\* open-window waits for one extra window boundary.
+
+**Result: 15/15 faulty releases stopped, 0/8 false rollbacks; bucket 0 was settled exactly once in all 23 runs.**
+
+Detection per layer, across the 15 fault runs:
+
+| Layer | Fault runs it caught |
+|---|---|
+| Self-checks (count / amount / checksum / duplicates) | 6/15 (skip-half, dup-on-retry) |
+| Independent recompute (recon) | 9/15 |
+| Shadow diff against the stable image | **15/15** |
+| Volume baseline (needs a human, never blocks on its own) | 5/15 |
+
+The two scope faults (timezone-slip, open-window) are self-consistent: the candidate settles a wrong set correctly. Only
+the layers judged by the stable image (the shadow diff and the baseline) see them. That is the case for running the
+judges on the stable image.
 
 ## E2: Does the risk model beat chance?
 Data: ApacheJIT, 106,674 commits, time-ordered 80/20 split. Features: Kamei metrics.

@@ -172,7 +172,8 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
 
 ## B7 Evaluate + report + record (5 h, reserved)
 - [~] E1–E5 (+ E6/E7 if landed) → `docs/results.md`
-  - E1 running on the VM since ~02:10 IST: `/opt/settlesafe-data/run-e1.sh` (3 × 5 faults, TAG e1f; then 8 clean, TAG
+  - **E1 ✓ (03:00 IST): 15/15 fault runs stopped + voided, 8/8 clean released (0 false rollbacks), bucket 0 settled
+    once in all 23; shadow 15/15, recon 9/15, self-checks 6/15, baseline 5/15.** Ran via `/opt/settlesafe-data/run-e1.sh` (3 × 5 faults, TAG e1f; then 8 clean, TAG
     e1c) → `/opt/settlesafe/reports/fault_experiment.jsonl`, log `reports/e1-run.out` (ends with E1-DONE, ~70 min).
   - E4 queued 02:20 IST: `/opt/settlesafe-data/run-e4.sh` (= `ci/scripts/hpa_experiment.sh`) starts after E1-DONE;
     output `/opt/settlesafe/reports/e4/` (baseline/hpa replicas.tsv + summary.jsonl, log ends E4-DONE).

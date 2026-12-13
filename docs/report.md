@@ -114,10 +114,11 @@ Elasticsearch:
   - `settlesafe-nightly` runs the full suite and reports any failing test the adaptive plan skipped.
 
 ## 6. Results (summary; details in `docs/results.md`)
-- **E1 silent faults.**
-  - 5 hand-written faults (skip-half, rounding-drift, timezone-slip, dup-on-retry, open-window) all pass every test.
-  - Their canary Jobs report Completed.
-  - All 5 are caught and voided, with bucket 0 settled once.
+- **E1 silent faults (23 real canary runs).**
+  - 5 faults × 3 runs: every fault passes all tests, and Kubernetes reported every canary Job Complete.
+  - Result: **15/15 stopped** and voided. The 8 clean runs all passed (**0 false rollbacks**). Bucket 0 was settled
+    exactly once in every run, with 0 duplicate payouts.
+  - The shadow diff caught 15/15, recon 9/15, the self-checks 6/15.
   - timezone-slip and open-window settle a self-consistent wrong scope. Only the stable-run shadow diff and the volume
     baseline catch them, which is why the gate is layered.
 - **E2 risk model:** AUC 0.801 (LR) vs 0.5 random; flagging 20% of commits catches 52% of buggy ones.

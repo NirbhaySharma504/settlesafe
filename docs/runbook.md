@@ -1,40 +1,97 @@
 # SettleSafe runbook
 
-All commands run on the VM (`ssh ss`) unless marked **Mac**.
+Operational how-to for the single Azure VM (`ssh ss`). Secrets are never written here: they live in Vault or in the
+gitignored `ansible/secrets.yml` and `ansible/.secrets/` on the Mac.
 
-## Access (Mac)
-```
-ssh -f -N ss          # tunnels: 8000 → API dashboard, 5601 → Kibana, 8200 → Vault UI, 9200 → Elasticsearch
-open http://localhost:8000        # SettleSafe dashboard
-open http://localhost:5601        # Kibana → Dashboards → "SettleSafe 1 · App activity", "SettleSafe 2 · Settlement health"
-open http://172.198.49.227:8080   # Jenkins (admin password: ansible/secrets.yml → jenkins_admin_password)
+## Access
+| What | How |
+|---|---|
+| Shell | `ssh ss` (one-off commands while a tunnel is open: `ssh -o ClearAllForwardings=yes ss '…'`) |
+| API / dashboard | tunnel `localhost:8000` → NodePort 30080 |
+| Kibana / ES | tunnel `localhost:5601` / `localhost:9200` |
+| Vault UI | tunnel `localhost:8200` → NodePort 30820 (root token: `ansible/.secrets/vault-init.json` on the Mac) |
+| Jenkins | `http://<VM IP>:8080`, user `admin`; password: `sudo grep ^JENKINS_ADMIN_PASSWORD= /etc/default/jenkins-casc` |
+| ml-service | `curl localhost:30090/model-info` on the VM |
+
+## After the VM (or the Vault pod) restarts
+1. Wait for k3s: `kubectl get pods -A` until postgres, payments-api and vault-0 are Running (vault-0 is 0/1 while sealed).
+2. Unseal Vault from the Mac: `ansible-playbook -i ansible/inventory.ini ansible/site.yml --tags unseal`.
+   - Dev-mode fallback (`vault_mode: dev`): use `--tags vault` instead, which re-creates everything in memory.
+3. Pods stuck in `Init` (Vault agent) recover on their own once Vault is unsealed. Otherwise:
+   `kubectl -n settlesafe rollout restart deploy/payments-api deploy/txn-generator`.
+4. ELK runs under Docker Compose with restart policies: `docker ps` should show elasticsearch, logstash and kibana.
+
+## Re-provision / verify idempotency
+`ansible-playbook -i ansible/inventory.ini ansible/site.yml` twice; the second run should report `changed=0`.
+Roles can be run alone with `--tags common,docker,k3s,elk,vault,unseal,jenkins,app_deploy`.
+- `elk` imports the dashboards from the VM's checkout, which `common` updates. After a dashboard change, run
+  `--tags common,elk`.
+- `jenkins` restarts Jenkins.
+  - Wait for an idle pipeline first.
+  - If a job-dsl job does not appear afterwards, POST `/reload` (Manage Jenkins → Reload Configuration from Disk).
+  - A brand-new parameterised job needs one plain `/build` before `buildWithParameters` works.
+
+## Jenkins jobs
+| Job | Trigger | What it does |
+|---|---|---|
+| `settlesafe-main` | GitHub webhook, poll H/5 | risk → test plan → lint → tests → image → migrate → (approve) → settlement canary → API rollout → promote |
+| `settlesafe-ml` | manual | retrain test-failure model on the corpus → promote only if better (`FORCE_REFUSE_DRILL` shows a refusal) |
+| `settlesafe-nightly` | cron `H 1 * * *` | full suite on main; "misses" = failures the last adaptive plan did not select |
+| `settlesafe-mutation` | manual (~1 h) | regenerate the mutation corpus |
+
+### Approvals
+- **High tier:** `input` "Deploy?", 15-minute timeout, fails closed.
+- **Settlement gate `needs_approval`:** the volume baseline flagged it; reject or timeout voids the held payouts.
+
+Approve only when every *blocking* money check has passed and the flag is explained. Approving through the API needs a
+crumb:
+
+```bash
+CJ=$(mktemp); C=$(curl -s -c $CJ -u "admin:$P" "$J/crumbIssuer/api/json" | jq -r '.crumbRequestField+":"+.crumb')
+ID=$(curl -s -u "admin:$P" "$J/job/settlesafe-main/<N>/wfapi/pendingInputActions" | jq -r '.[0].id')
+curl -b $CJ -u "admin:$P" -H "$C" -X POST "$J/job/settlesafe-main/<N>/input/$ID/proceedEmpty"
 ```
 
-## After a VM restart
-Vault runs in dev mode (in memory), so its data is gone after a restart. Re-seed it from the Mac, then restart the pods that wait on it:
-```
-ansible-playbook -i ansible/inventory.ini ansible/site.yml --tags vault          # Mac
-kubectl -n settlesafe rollout restart statefulset/postgres deploy/payments-api
-```
-The dev root token and Jenkins AppRole ids are fixed (kept in `ansible/.secrets/` on the Mac), so Jenkins keeps working without a reconfigure.
+### Drills
+- **Corrupt risk model** (falls back to tier high and still ships):
+  - Build with Parameters, `RISK_MODEL=/var/lib/jenkins/settlesafe-history/corrupt-model.joblib`.
+  - Expect fallback high, the full suite, then the Deploy prompt.
+- **ml-service down** (the pipeline falls back to the base scorer and heuristic selection):
+  - `kubectl -n ml scale deploy/ml-service --replicas=0`, then push; builds show `source: base/heuristic`.
+  - Scale back to 1 afterwards.
 
-## HPA spike (E4 / demo scene 4)
-```
-cd /opt/settlesafe
-IMAGE=$(kubectl -n settlesafe get deploy txn-generator -o jsonpath='{..image}') RATE=400 DURATION=240 NAME=spike-$(date +%H%M) \
-  envsubst '$IMAGE $RATE $DURATION $NAME' < deploy/k8s/jobs/load-spike.yaml | kubectl apply -f -
-watch -n5 kubectl -n settlesafe get hpa,pods -l app=payments-api
-```
-Expected (measured 2026-12-13): 2 → 4 replicas after ~30 s, 6 after ~45 s, 0 non-2xx / connection errors. Throughput tops out around
-180–240 rps on the shared 4-vCPU node (p95 2–4 s at saturation); the generator then counts `dropped` sends (offered load above
-capacity) instead of queueing them. Scale-down to 2 follows ~60 s after the spike ends (HPA stabilisation window).
-Kibana: "Requests by pod" shows the new pods taking traffic.
+## Settlement canary by hand
+`ci/scripts/settlement_canary.sh <IMAGE> <BUILD> <RUNS> [SHA]` (from the repo root on the VM, with
+`PY=/opt/settlesafe-ci/venv/bin/python`).
+- It takes the ConfigMap lock `settlement-canary-lock`: one canary at a time.
+- A lock older than 900 s is broken.
+- It always returns bucket 0 to stable on exit.
 
-## Pipeline
-- Push to `main` → GitHub webhook → Jenkins `settlesafe-main` (fallback: SCM polling every 5 min).
-- A new Pipeline job polls nothing until its first build has checked out the repo: after (re)creating the job, run it once by hand.
-- Build/push credentials come from Vault (`secret/ci/dockerhub`, AppRole `jenkins`); Jenkins stores only the AppRole.
+To check that bucket 0 was settled exactly once:
 
-## Known one-off error windows in Kibana
-- 2026-12-13 17:21Z: generator started before the API (fixed: generator waits for `/health`).
-- 2026-12-13 17:38–17:39Z: switch to Vault-injected credentials restarted PostgreSQL; both API pods failed readiness while the DB was down.
+```sql
+-- live duplicate payouts (must be 0)
+select count(*) from (select idempotency_key from payouts where status<>'voided' group by 1 having count(*)>1) d;
+-- bucket-0 SUCCESS transactions before a scope end still unsettled (must be 0 a minute after the run)
+select count(*) from transactions t join merchants m using (merchant_id)
+ where m.bucket=0 and t.status='SUCCESS' and t.settled_batch_id is null and t.created_at < '<scope_end>';
+```
+
+Resolve a held batch: `ci/scripts/resolve_gate.sh <JUDGE_IMAGE> <BATCH_ID> approve|reject <BUILD>`.
+
+## Experiments (B7)
+- **Faults:** on the VM in `/opt/settlesafe`, run
+  `PY=/opt/settlesafe-ci/venv/bin/python ci/scripts/fault_experiment.sh 3 skip-half rounding-drift timezone-slip dup-on-retry open-window`.
+  - Corpus mutants work as names too: `… 1 mut-0011 mut-0033`.
+  - Results go to `reports/fault_experiment.jsonl`.
+- **Collect:** `python -m ci.scripts.collect_results --out-dir docs/results`.
+
+## Known failure modes
+| Symptom | Cause | Fix |
+|---|---|---|
+| API canary fails `requests` with 0 canary and 0 stable | Filebeat down (OOMKilled), no logs in ES | `kubectl -n observability get pods`. The limit is 700Mi; restart the DaemonSet. |
+| API canary p95 fails with unchanged code | CPU contention on the node, or the canary gets no real traffic | Check per-path latency by `track` in ES. The generator must not use keep-alive (`GEN_KEEPALIVE=0`). |
+| Builds keep scoring high | the diff since the last *successful* build is large | Expected after a failure. Get one green build. |
+| `needs_approval` on a clean build | the canary settled a catch-up window | Fixed: the baseline judges each window. If it recurs, check `per_window` in `gate_results.checks`. |
+| Pods stuck in Init | Vault sealed | `--tags unseal` |
+| `docker build` / pip hangs on the VM | PQ TLS ClientHello to PyPI | the Dockerfiles use classic curves for pip |

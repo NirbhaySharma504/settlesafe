@@ -147,6 +147,12 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
 | 2026-12-14 00:15 | B6 | ApacheJIT model, change features, scorer + guardrails, test selection, Jenkinsfile stages 2–4/9, dashboard 3 | 0.6 h |
 | 2026-12-14 00:40 | B6/D1 | Gate 4 sample builds (#14 low, #17/#19 medium, #18 high drill); API canary (#20) | 0.4 h |
 
+- 2026-12-14 01:20 IST: build #26 (corrupt-model drill, approved by the user) hit a false `volume_baseline` flag:
+  the canary legitimately settled two windows (487 txns; stable lost bucket 0 three seconds into its 19:34 run)
+  and the batch total was compared with a one-window band. Fix: the gate now judges every window the batch
+  settled (counted from `transactions`, not the candidate's report); 0 windows still flags (timezone-slip),
+  an extra half-open window still flags (open-window). Tests added.
+
 ## Deviations from PLAN
 | When | What | Why |
 |---|---|---|

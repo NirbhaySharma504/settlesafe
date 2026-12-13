@@ -305,3 +305,19 @@ def test_gate_main_exit_codes(conn, monkeypatch):
     monkeypatch.setenv("GATE_RECON_TIMEOUT", "0")
     assert gate.main(["--batch-id", "b-1", "--shadow-run-id", "s-1"]) == gate.EXIT_PASS
     assert gate.main(["--batch-id", "does-not-exist"]) == gate.EXIT_FAIL
+
+
+def test_gate_baseline_accepts_catch_up_batch_of_two_windows(conn):
+    """Bucket 0's previous window was never settled by stable: the canary legitimately settles two."""
+    _bucket0_history(conn)
+    for i in range(5):
+        insert_txn(conn, merchant_in_bucket(0, i), 400, at(-2) + timedelta(seconds=10 + i))
+        insert_txn(conn, merchant_in_bucket(0, i), 400, at(-4) + timedelta(seconds=10 + i))
+    settle(conn, [0], T0, dry_run=True, run_id="s-2w")
+    settle(conn, [0], T0, track="canary", payout_status="pending", batch_id="b-2w")
+    ran_at(conn, "b-2w", T0 + timedelta(seconds=15))
+    reconcile_batch(conn, "b-2w", 2)
+    summary = gate.run_gate(conn, "b-2w", "s-2w", recon_timeout_s=0)
+    vb = summary["checks"]["volume_baseline"]
+    assert (vb["status"], vb["total"], vb["windows_settled"]) == ("ok", 10, 2)
+    assert summary["verdict"] == "pass"

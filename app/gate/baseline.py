@@ -50,3 +50,29 @@ def evaluate(value: int, history: Sequence[int]) -> dict:
     ok = lo <= value <= hi
     return {"value": value, "expected": [round(lo, 1), round(hi, 1)], "median": med,
             "pass": ok, "blocking": False, "status": "ok" if ok else "flag", "windows": n}
+
+
+def evaluate_windows(counts: dict[str, int], history: Sequence[int]) -> dict:
+    """Judge every window a batch settled on its own (window start ISO → SUCCESS txns settled).
+
+    A batch may legitimately cover several windows (e.g. the stable run that should have taken the previous
+    window lost bucket 0 to the canary a few seconds after it started), so the batch total is not comparable
+    with a one-window band. A batch that settled nothing is judged as a single window of 0; an extra,
+    half-open window shows up as one window far below the band.
+    """
+    if not counts:
+        r = evaluate(0, history)
+        r.update(windows_settled=0, per_window=[])
+        return r
+    per = []
+    for start, c in sorted(counts.items()):
+        e = evaluate(c, history)
+        per.append({"window_start": start, "value": c, "status": e["status"]})
+    r = evaluate(per[0]["value"], history)
+    flagged = [p for p in per if p["status"] == "flag"]
+    worst = flagged[0] if flagged else min(per, key=lambda p: p["value"])
+    r.update(value=worst["value"], total=sum(counts.values()), windows_settled=len(per), per_window=per)
+    if r["status"] != "skipped":
+        r["pass"] = not flagged
+        r["status"] = "flag" if flagged else "ok"
+    return r

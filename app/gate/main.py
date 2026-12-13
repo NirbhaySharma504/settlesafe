@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -77,6 +77,16 @@ def window_history(conn: psycopg.Connection, buckets: list[int], scope_end, minu
         (minutes * 60, start, end, buckets),
     ).fetchall()
     return [int(r["c"]) for r in rows]
+
+
+def settled_window_counts(conn: psycopg.Connection, batch_id: str, minutes: int) -> dict[str, int]:
+    """SUCCESS transactions this batch marked settled, per window (from `transactions`, not its report)."""
+    rows = conn.execute(
+        """SELECT floor(extract(epoch FROM created_at) / %s)::bigint AS w, count(*) AS c
+           FROM transactions WHERE settled_batch_id = %s AND status = 'SUCCESS' GROUP BY 1""",
+        (minutes * 60, batch_id),
+    ).fetchall()
+    return {windows.iso_z(datetime.fromtimestamp(int(r["w"]) * minutes * 60, UTC)): int(r["c"]) for r in rows}
 
 
 def release(conn: psycopg.Connection, batch_id: str) -> int:
@@ -146,8 +156,8 @@ def run_gate(conn: psycopg.Connection, batch_id: str, shadow_run_id: str | None 
     # Anchor the history on when the batch actually ran (database clock), never on the scope the candidate
     # reports: a candidate that looks at the wrong time range must not also pick its own comparison window.
     anchor = windows.floor_to_window(batch["started_at"], minutes)
-    vb = baseline.evaluate(int(result.get("records_expected") or 0),
-                           window_history(conn, list(batch["buckets"]), anchor, minutes))
+    vb = baseline.evaluate_windows(settled_window_counts(conn, batch_id, minutes),
+                                   window_history(conn, list(batch["buckets"]), anchor, minutes))
     vb["anchor"] = windows.iso_z(anchor)
     if shadow_run_id:
         vb["shadow_value"] = shadow_txn_count(conn, shadow_run_id)

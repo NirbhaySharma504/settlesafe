@@ -99,3 +99,14 @@ def test_evaluate(value, status):
 def test_evaluate_skipped():
     r = baseline.evaluate(0, [240] * 3)
     assert r["status"] == "skipped" and r["pass"] is True
+
+
+def test_baseline_judges_each_settled_window():
+    hist = [240] * 12
+    two_full = baseline.evaluate_windows({"w1": 236, "w2": 251}, hist)  # catch-up batch: fine
+    assert two_full["status"] == "ok" and two_full["total"] == 487 and two_full["windows_settled"] == 2
+    extra_partial = baseline.evaluate_windows({"w1": 240, "w2": 25}, hist)  # one window too far
+    assert extra_partial["status"] == "flag" and extra_partial["value"] == 25
+    nothing = baseline.evaluate_windows({}, hist)
+    assert nothing["status"] == "flag" and nothing["value"] == 0 and nothing["windows_settled"] == 0
+    assert baseline.evaluate_windows({"w1": 5}, [240] * 3)["status"] == "skipped"

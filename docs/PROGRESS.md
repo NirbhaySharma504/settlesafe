@@ -243,4 +243,7 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
     each with its own pod watcher.
   - Ruled out: a huge registry (an empty one also OOMed), long lines, log volume, Logstash/ES back-pressure.
   - Fix: processors moved to the global level → steady ~100–130Mi, logs flowing, k8s metadata intact.
+  - Build #41 then failed [requests] with stable 2,684 / canary 0. The new canary pod's file was queued behind the
+    35-min backlog (harvester_limit 64, files held 2 m after EOF; ES 8 min behind). Fix: harvester_limit 512,
+    close inactive 30 s → ES within ~20 s, memory ~100Mi.
 - 2026-12-14: while fixing ci-builds field types I lost today's `ci.build` documents (a reindex read an unrefreshed temp index). Restored builds #2–#10 from the archived `reports/build_event.json` artifacts with their original timestamps (`restored: true`). Builds #1 (failed before checkout) and one manual smoke event are gone.

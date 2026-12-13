@@ -33,9 +33,11 @@ data:
         id: settlesafe-containers
         prospector.scanner.symlinks: true
         # many short-lived Job pods (canaries, recon every minute): close idle files, bound open harvesters
-        close.on_state_change.inactive: 2m
+        # 30 s / 512: a finished Job's file is released quickly, and a new pod's file (e.g. the API canary) is never
+        # queued behind a backlog. 64 / 2m starved the canary after a Filebeat outage (build #41, 0 canary requests).
+        close.on_state_change.inactive: 30s
         clean_removed: true
-        harvester_limit: 64
+        harvester_limit: 512
         paths:
           - /var/log/containers/*_settlesafe_*.log
           - /var/log/containers/*_ml_*.log

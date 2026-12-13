@@ -1,0 +1,129 @@
+# SettleSafe — Progress
+
+## Clock
+- **T0 (start):** 2026-12-13 19:40 IST
+- **Deadline (T+52):** ≈ 2026-12-15 23:40 IST. *Adjust this line if the real submission or demo time differs.*
+
+| Checkpoint | Time (IST) | Rule |
+|---|---|---|
+| CP1 (T+16) | 2026-12-14 11:40 | Gate 1 not green → drop all DEPTH except D1; focus on Gates 2–4 |
+| CP2 (T+30) | 2026-12-15 01:40 | Gate 3 not green → drop D5, D6 and D4; D2/D3 only if Gate 4 is green by T+34 (05:40) |
+| CP3 (T+40) | 2026-12-15 11:40 | Unfinished DEPTH merged only if its tests pass and it falls back cleanly; else leave it on its branch |
+| FREEZE (T+46) | 2026-12-15 17:40 | No new features. B7 only |
+
+**Current block:** B0
+**Current status:** scaffold done; waiting on the user's B0 manual steps
+
+## Facts (fill in as they become known; never put secrets here)
+| Item | Value |
+|---|---|
+| GitHub repo URL | _TBD_ |
+| Docker Hub user | _TBD_ |
+| VM public IP | _TBD_ |
+| VM private IP | _TBD_ |
+| VM size actually used | _TBD (target Standard_D4as_v5)_ |
+| Jenkins URL | http://<VM IP>:8080 |
+
+---
+
+## B0 Setup (2 h)
+**User (manual):**
+- [ ] Azure: create VM **Standard_D4as_v5**, Ubuntu 24.04, 64 GB Standard SSD, static public IP, SSH key auth, user `azureuser` (PLAN §1, §6.2)
+- [ ] Azure: network rules: inbound only 22 and 8080
+- [ ] Azure: auto-shutdown 03:00 IST; budget alerts at $30 / $60
+- [ ] Mac: `brew install python@3.12 ansible` (gh, git and postgres already present)
+- [ ] Mac: add the `Host ss` block to `~/.ssh/config` (PLAN §6.3) and check that `ssh ss` works
+- [ ] GitHub: create a **public** repo `settlesafe`; add the teammate as collaborator
+- [ ] Docker Hub: create the public repo `settlesafe` + an access token (Read/Write). Keep the token for `ansible/secrets.yml`; never in git
+
+**Claude:**
+- [x] Repo scaffold, `CLAUDE.md`, `docs/PLAN.md`, `docs/PROGRESS.md`, Makefile, pyproject, requirements, .gitignore, git init
+- [ ] Add the GitHub remote + first push (after the user creates the repo)
+- [ ] `ansible/inventory.ini` with the VM IP; `ansible/secrets.yml` from the example (locally, gitignored)
+
+**Gate 0:** repo pushed; `ssh ss` works → [ ]
+
+## B1 App core (5 h): PLAN §3.1, §3.2, §4.1–4.5, §4.14
+- [ ] `app/common`: config, logging (JSON, §3.3 fields), db (pool + FileDsnConnection), money, windows, checksum, schema.sql (+ roles), migrate, seed
+- [ ] payments-api + dashboard
+- [ ] txn-generator
+- [ ] settlement job (+ `--dry-run` → `shadow_payouts`)
+- [ ] recon job (independent; import rule)
+- [ ] gate (all 7 checks, baseline, release/void, resolve, exit codes)
+- [ ] unit + integration + smoke tests (≥ 15 safety)
+
+**Gate B1:** `make test itest` green → [ ]
+
+## B2 Platform base (4 h): PLAN §6.1, §1
+- [ ] Ansible roles `common`, `docker`, `k3s`, `elk` + `site.yml`
+- [ ] Logstash pipeline, ES index templates
+- [ ] Dockerfile, `docker-compose.yml` (local stack), `docker-compose.ci.yml` (CI Postgres)
+- [ ] `deploy/k8s/base` (temporary plain DB Secret)
+
+**Gate B2:** app runs in k3s; ES up → [ ]
+
+## B3 Pipeline (4 h): PLAN §5, §6.4
+- [ ] Ansible `jenkins` (JCasC, plugins, CI venv, kubeconfig) + `app_deploy`
+- [ ] Jenkinsfile stages 1, 5–8, 11–13 (full suite; Docker Hub creds temporarily in Jenkins)
+- [ ] GitHub webhook → `http://<IP>:8080/github-webhook/`
+- [ ] Filebeat DaemonSet → Logstash; `post_event.py`, `ship_junit.py`, `zero_downtime_check.py`
+
+**Gate 1 (20 marks):** banner push → webhook → tests → Docker Hub → rolling deploy → refresh shows the new build; logs in Kibana; 0 generator errors → [ ]
+
+## B4 Advanced (4 h): PLAN §1 Secrets, §6.1
+- [ ] Vault role (dev, KV, policies, k8s auth, injector for api/jobs/postgres, AppRole → Jenkins `withVault`)
+- [ ] Remove temporary secrets (k8s Secret, Jenkins Docker Hub credential)
+- [ ] HPA + spike runbook
+- [ ] Idempotency pass (re-run ≈ 0 changed)
+- [ ] Kibana dashboards 1–2
+
+**Gate 2 (+3):** no secrets in the repo; `/vault/secrets/db` present in pods; HPA 2 → ≥ 4; re-run ≈ 0 changed → [ ]
+
+## B5 Settlement canary (6 h): PLAN §4.6, §4.7, §3.5
+- [ ] `k8s/jobs` templates (shadow, canary, recon-once, gate, migrate)
+- [ ] `settlement_canary.sh`, `wait_window.py`, judge-image logic, bootstrap skip, resettle
+- [ ] Jenkinsfile stage 10 (always on, 1 window for now)
+- [ ] `faults/skip-half`, `faults/rounding-drift`, `faults/timezone-slip` (each passes the full suite)
+- [ ] `fault_experiment.sh`
+
+**Gate 3 (30/30):** each fault → Completed → FAIL at the expected layers → voided → bucket 0 settled exactly once; clean → PASS + released → [ ]
+
+## B6 Adaptive base (3 h): PLAN §4.8, §4.9, §3.5
+- [ ] ApacheJIT download (check columns) → `ml/risk/train.py` → `risk_lr_v1.joblib`, `metrics.json`, effort-curve figure
+- [ ] `ml/features/change.py`, `ml/risk/score.py`, `guardrails.py` + tests
+- [ ] `ci/select_tests.py` + tests
+- [ ] Jenkinsfile stages 2–4, 9 + the tier matrix; dashboard 3
+
+**Gate 4:** builds show score, tier, reasons and tests X/Y; low/medium/high sample commits take their paths; corrupt model → fallback high, still ships → [ ]
+
+## DEPTH (only after Gate 4; order: D1 → D2 + D3 → D5 → D6 → D4 → D7)
+- [ ] **D1** API canary (§4.13)
+- [ ] **D2** mutation corpus (§4.10); start the background run, then do D5/D6 while it runs
+- [ ] **D5** Vault standalone + unseal + dynamic DB creds
+- [ ] **D6** faults `dup-on-retry`, `open-window`
+- [ ] **D3** test-failure model, two-stage risk, ml-service, clients + fallback chain, dashboard 4
+- [ ] **D4** `Jenkinsfile.ml` + registry + nightly
+- [ ] **D7** E6, E7 experiments
+
+## B7 Evaluate + report + record (5 h, reserved)
+- [ ] E1–E5 (+ E6/E7 if landed) → `docs/results.md`
+- [ ] `docs/report.md`, `runbook.md`, `demo-script.md`; course form text (PLAN §10, only claims that landed)
+- [ ] Record the full demo + per-scene clips
+- [ ] Rehearse ×2 over Meet
+
+**Gate 5:** 2 clean rehearsals → [ ]
+
+---
+
+## Log
+| When (IST) | Block | Done | Time spent |
+|---|---|---|---|
+| 2026-12-13 19:45 | B0 | Repo scaffold + context files | 0.2 h |
+
+## Deviations from PLAN
+| When | What | Why |
+|---|---|---|
+| 2026-12-13 | Local Mac Postgres is 18 (Homebrew), not 16 | Already installed; only used for local tests. CI and k3s use PG 16 as planned. |
+
+## Blockers / notes
+- (none)

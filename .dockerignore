@@ -1,0 +1,9 @@
+.venv
+.git
+ml/data
+ansible
+docs
+reports
+**/__pycache__
+.pytest_cache
+.ruff_cache

@@ -17,7 +17,7 @@
 ## Facts (fill in as they become known; never put secrets here)
 | Item | Value |
 |---|---|
-| GitHub repo URL | _TBD_ |
+| GitHub repo URL | git@github.com:NirbhaySharma504/settlesafe.git (https://github.com/NirbhaySharma504/settlesafe) |
 | Docker Hub user | _TBD_ |
 | VM public IP | 172.198.49.227 |
 | VM private IP | 172.16.0.4 (subnet 172.16.0.0/24; no overlap with k3s 10.42/10.43 or docker 172.17) |
@@ -33,12 +33,12 @@
 - [ ] Azure: budget alerts at $30 / $60 (auto-shutdown not supported in this region; see Deviations)
 - [x] Mac: `brew install python@3.12 ansible`; `.venv` built (`make venv`); local Postgres 18 running (brew services) with DBs `settlesafe_test`, `settlesafe_dev`
 - [x] Mac: add the `Host ss` block to `~/.ssh/config` (PLAN §6.3) and check that `ssh ss` works
-- [ ] GitHub: create a **public** repo `settlesafe`; add the teammate as collaborator
+- [x] GitHub: create a **public** repo `settlesafe`; add the teammate as collaborator
 - [ ] Docker Hub: create the public repo `settlesafe` + an access token (Read/Write). Keep the token for `ansible/secrets.yml`; never in git
 
 **Claude:**
 - [x] Repo scaffold, `CLAUDE.md`, `docs/PLAN.md`, `docs/PROGRESS.md`, Makefile, pyproject, requirements, .gitignore, git init
-- [ ] Add the GitHub remote + first push (after the user creates the repo)
+- [x] Add the GitHub remote + first push
 - [x] `ansible/inventory.ini` with the VM IP
 - [ ] `ansible/secrets.yml` from the example (locally, gitignored)
 

@@ -31,7 +31,7 @@
 - [x] Azure: create VM **Standard_D4as_v5**, Ubuntu 24.04, 64 GB Standard SSD, static public IP, SSH key auth, user `azureuser` (PLAN §1, §6.2)
 - [x] Azure: network rules: inbound only 22 and 8080
 - [ ] Azure: budget alerts at $30 / $60 (auto-shutdown not supported in this region; see Deviations)
-- [ ] Mac: `brew install python@3.12 ansible` (gh, git and postgres already present)
+- [x] Mac: `brew install python@3.12 ansible`; `.venv` built (`make venv`); local Postgres 18 running (brew services) with DBs `settlesafe_test`, `settlesafe_dev`
 - [x] Mac: add the `Host ss` block to `~/.ssh/config` (PLAN §6.3) and check that `ssh ss` works
 - [ ] GitHub: create a **public** repo `settlesafe`; add the teammate as collaborator
 - [ ] Docker Hub: create the public repo `settlesafe` + an access token (Read/Write). Keep the token for `ansible/secrets.yml`; never in git

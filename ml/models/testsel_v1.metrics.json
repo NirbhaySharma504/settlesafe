@@ -1,0 +1,40 @@
+{
+  "version": "testsel_v1",
+  "trained_at": "2026-12-13T19:50:42Z",
+  "candidates": 164,
+  "tests": 241,
+  "rows": 39524,
+  "positive_rows": 1217,
+  "cv": "GroupKFold(5) by mutated file",
+  "deployed": "lr",
+  "results": {
+    "hgb": {
+      "n": 108,
+      "apfd": 0.7336,
+      "caught_at_10": 0.4259,
+      "caught_at_30": 0.7407,
+      "caught_at_60": 0.7593
+    },
+    "lr": {
+      "n": 108,
+      "apfd": 0.9238,
+      "caught_at_10": 0.7315,
+      "caught_at_30": 0.9907,
+      "caught_at_60": 0.9907
+    },
+    "random": {
+      "n": 108,
+      "apfd": 0.8293,
+      "caught_at_10": 0.5648,
+      "caught_at_30": 0.8241,
+      "caught_at_60": 0.9167
+    },
+    "heuristic_import_graph": {
+      "n": 108,
+      "apfd": 0.9229,
+      "caught_at_10": 0.713,
+      "caught_at_30": 1.0,
+      "caught_at_60": 1.0
+    }
+  }
+}

@@ -175,34 +175,30 @@ never change). **Never put secrets in git.** All values below are locations, not
 - **Builds:** #26 user drill (fallback high, approved, failed closed at the API canary because Filebeat was down);
   #27 high (approved by Claude) shipped; #28 false p95 failure (fixed); #29 high, approved by Claude.
 
-## 6. What is left (in this order)
-1. **D2 finish:**
-   - When the corpus completes, copy it to the Mac (gitignored `ml/data/mutation/`) and summarise:
-     - per operator: test-caught %, oracle-bad %, silent (tests pass ∧ oracle bad);
-     - refactors: % clean.
-   - Add `ci/Jenkinsfile.mutation` and a job-dsl `settlesafe-mutation` job in the jenkins role (JCasC) to run it on demand.
-2. **D6 finish:** record the canary results in PROGRESS. Optionally add both to E1.
-3. **D5 Vault depth:**
-   - Standalone Vault, file storage on a PVC, 1-share init with keys only on the Mac in `ansible/.secrets/vault-init.json`, `--tags unseal`.
-   - Database secrets engine: a `vault_admin` connection and role `settlesafe-app` that runs `CREATE ROLE … VALID UNTIL … IN ROLE settlesafe_rw`, TTL 1h, max 24h.
-   - Switch the API template to `database/creds/settlesafe-app`. `FileDsnConnection` already re-reads the file.
-   - Fallback: dev KV. Keep the current state recoverable; do it in a maintenance window, because pipeline builds depend on Vault.
-4. **D3:**
-   - Test-failure model (HGB vs LR by APFD; features in PLAN §4.9).
-   - Two-stage risk: project model on the corpus labels with the `jit_prior` feature.
-   - `ml-service` (FastAPI `/risk`, `/select-tests`, `/model-info`, `/health`; namespace `ml`, NodePort 30090, image `settlesafe-ml`).
-   - `risk_client.py`/`select_client.py` with a 10 s timeout and fallback to the base scripts; dashboard 4.
-5. **D4:** `Jenkinsfile.ml` + `ml/registry.py` (promote if AUC/APFD ≥ current + 0.01) + `Jenkinsfile.nightly` (misses).
-6. **D7:** E6 (test selection on held-out mutants: % failing caught at 10/30/60% budget, APFD) and E7 (gate on silent mutants by layer).
-7. **B7 (reserved 5 h, never skip):**
-   - E1: 3 runs per fault + 8 clean, via `fault_experiment.sh 3 …`.
-   - E2: done (metrics.json).
-   - E3: ≥ 10 real commits across tiers, from `ci-builds`.
-   - E4: HPA RATE=400.
-   - E5: zero-downtime probes from deploy events.
-   - Write `docs/results.md`, `docs/report.md`, `docs/demo-script.md`, the runbook and the course form text (PLAN §10, only features that landed); record, rehearse.
+## 6. What is left (in this order) — as of 2026-12-14 02:08 IST
+DEPTH D1–D7 are all done (see PROGRESS). Remaining:
+1. **Check the latest settlesafe-main build** (generator no-keep-alive + API pool warm-up, commit 0b49cbe): the API
+   canary should now receive ~1/3 of `/payments`, with p95 close to stable. If it still fails, inspect per-path latency
+   in ES (`app-logs-*`, `event.dataset: app.request`, terms on `track` then `path`).
+2. **Run settlesafe-nightly once by hand** (POST `/job/settlesafe-nightly/build`; first run registers params) and
+   record misses.
+3. **B7 (reserved, never skip):**
+   - E1: `ci/scripts/fault_experiment.sh 3 skip-half rounding-drift timezone-slip dup-on-retry open-window` plus 8
+     clean runs (`… 8 clean`), on the VM in `/opt/settlesafe` with `PY=/opt/settlesafe-ci/venv/bin/python`
+     (~3 min per run; the canary mutex serialises it with builds). Results in `reports/fault_experiment.jsonl`.
+   - E2: done (`ml/models/risk_lr_v1.metrics.json`, `docs/figures/risk_effort_curve.png`); add risk_project_v1.
+   - E3: ≥ 10 real builds across tiers from `ci-builds-*` (tests run vs full, test seconds, selection mode/source).
+   - E4: HPA under `RATE=400` (`deploy/k8s/jobs/load-spike.yaml`): replicas, p95, throughput vs 2 fixed replicas.
+   - E5: zero-downtime probes from `ci.deploy` events (target 0 errors).
+   - E6/E7: done (numbers in PROGRESS D7).
+   - Write `docs/results.md`, `docs/report.md`, `docs/runbook.md`, `docs/demo-script.md`, course form text (PLAN §10,
+     only landed features); the user records and rehearses (demo approvals are the user's).
 
 ## 7. Known issues and lessons
+- Jenkins: after a jenkins-role restart, job-dsl jobs may need POST `/reload` to appear. A new job's first build
+  has no parameters (use `/build`, then `buildWithParameters`).
+- Builds batch every commit since the last *successful* build, so after a failure the next diff is large and often
+  scores high: Claude may approve (test phase) once the full suite is green.
 - Today's `ci-builds` docs were lost by a reindex mistake and restored from Jenkins artifacts (`restored: true`).
   - Lesson: `refresh=true` on the first reindex, and verify counts before deleting.
 - A corrupt model committed to git is caught by unit tests (#15/#16 failed). Simulate CI-host breakage with `RISK_MODEL`.

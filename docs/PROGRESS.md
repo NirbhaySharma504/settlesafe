@@ -149,11 +149,20 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
   **failed closed** with 0 canary/stable requests in ES because Filebeat was OOM-killed (300Mi) → fixed in 3bbb03d
   (700Mi, idle-file close, bounded queue). 2,584 probes, 0 errors. Run 2 of 2 never ran after the approval → fixed in
   337a2d1 (the pipeline resumes the remaining windows).
-- [~] **D4** `Jenkinsfile.ml` + registry + nightly: `ml/registry.py` (promote if APFD/AUC ≥ current + 0.01, or tie +
-  better Brier; service unreachable → refuse), `settlesafe-ml` (retrain → decide → build/push `hades504/settlesafe-ml`
-  → set image/env → `ml.train` event; `FORCE_REFUSE_DRILL` param), `settlesafe-nightly` (full suite, misses vs the last
-  main build's plan, `ci.nightly`). Dashboard 4 "Models". To do: apply the jenkins role (new jobs), run promoted + refused.
-- [ ] **D7** E6, E7 experiments
+- [x] **D4** lifecycle (2026-12-14 01:30–02:06 IST): `ml/registry.py` (promote if APFD/AUC ≥ current + 0.01, or tie +
+  better Brier; service unreachable → refuse), jobs `settlesafe-ml` (retrain → decide → build/push
+  `hades504/settlesafe-ml` → set image/env → `ml.train`), `settlesafe-nightly` (full suite, misses vs the last main
+  plan, `ci.nightly`), `settlesafe-mutation`. Gate: `ml.train` holds **settlesafe-ml #2 testsel_v3 PROMOTED** (APFD
+  0.9470 vs 0.9238, +0.023; ml-service now `hades504/settlesafe-ml:risk_lr_v1-testsel_v3`) and **#3 testsel_v4 refused**
+  (FORCE_REFUSE_DRILL, 25% sample: APFD 0.9463, −0.0007 below the +0.01 bar). Nightly not yet run (cron H 1 * * *).
+- [x] **D7** E6, E7
+  - **E6** (testsel_v3 eval, 439 candidates, 109,311 (change, test) rows, GroupKFold(5) by mutated file, 185 changes
+    with failing tests): APFD LR 0.947 / import-graph heuristic 0.939 / random 0.782 / HGB 0.759; failing change caught
+    at 10% of tests: 0.83 / 0.83 / 0.51 / 0.38; at 30%: 1.00 / 1.00 / 0.76 / 0.77.
+  - **E7** (8 silent mutants, `fault_experiment.sh 1 mut-…`, TAG e7): the 3 non-crashing ones (mut-0011, -0033,
+    -0047) → canary Job **Complete**, gate FAIL [count, amount, checksum, recon, shadow_diff (+volume_baseline for
+    0047)], voided, 0 live duplicates, bucket 0 settled once. The 5 crashing ones → Job Failed (a standard canary sees
+    these too), bucket 0 re-settled by stable. Results in `/opt/settlesafe/reports/fault_experiment.jsonl` on the VM.
 
 ## B7 Evaluate + report + record (5 h, reserved)
 - [ ] E1–E5 (+ E6/E7 if landed) → `docs/results.md`

@@ -9,6 +9,10 @@ pipeline {
     timeout(time: 60, unit: 'MINUTES')
     buildDiscarder(logRotator(numToKeepStr: '50'))
   }
+  parameters {
+    // Drills only: point the scorer at another model file (e.g. a corrupt one) to show the fallback path.
+    string(name: 'RISK_MODEL', defaultValue: '', description: 'Override the risk model path (empty = committed model)')
+  }
   environment {
     VENV          = '/opt/settlesafe-ci/venv'
     IMAGE_REPO    = 'hades504/settlesafe'
@@ -50,7 +54,8 @@ pipeline {
       steps {
         script {
           sh '''
-            "$VENV/bin/python" -W ignore -m ml.risk.score --change reports/change.json --out reports/risk.json > /dev/null \
+            "$VENV/bin/python" -W ignore -m ml.risk.score --change reports/change.json --out reports/risk.json \
+              ${RISK_MODEL:+--model "$RISK_MODEL"} > /dev/null \
               || echo '{"score": null, "model_tier": "high", "guardrail_tier": "high", "final_tier": "high",
                         "reasons": ["risk scorer crashed; defaulting to the safest tier"],
                         "model_version": null, "fallback": true}' > reports/risk.json

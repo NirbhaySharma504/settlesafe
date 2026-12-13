@@ -236,4 +236,11 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
 | 2026-12-13 | Local Mac Postgres is 18 (Homebrew), not 16 | Already installed; only used for local tests. CI and k3s use PG 16 as planned. |
 
 ## Blockers / notes
+- **2026-12-14 03:40 IST, Filebeat OOM loop (builds #39/#40 API canary FAIL [requests], failed closed):**
+  - After E1/E7 there were about 450 container log files and 230 pods. Filebeat was OOM-killed within 4 s of every
+    start, even at 700Mi.
+  - Root cause: `add_kubernetes_metadata` was an *input-level* processor, which Filebeat instantiates per harvester,
+    each with its own pod watcher.
+  - Ruled out: a huge registry (an empty one also OOMed), long lines, log volume, Logstash/ES back-pressure.
+  - Fix: processors moved to the global level → steady ~100–130Mi, logs flowing, k8s metadata intact.
 - 2026-12-14: while fixing ci-builds field types I lost today's `ci.build` documents (a reindex read an unrefreshed temp index). Restored builds #2–#10 from the archived `reports/build_event.json` artifacts with their original timestamps (`restored: true`). Builds #1 (failed before checkout) and one manual smoke event are gone.

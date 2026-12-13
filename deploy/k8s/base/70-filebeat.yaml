@@ -41,7 +41,10 @@ data:
           - /var/log/containers/*_ml_*.log
         parsers:
           - container: { stream: all, format: auto }
-        processors:
+    # Global, not per-input: input-level processors are instantiated per harvester, and each add_kubernetes_metadata
+    # copy runs its own pod watcher. With ~450 log files and ~230 pods (after the E1/E7 canary runs) that OOM-killed
+    # Filebeat within seconds of starting, even at 700Mi.
+    processors:
           - add_kubernetes_metadata:
               host: ${NODE_NAME}
               matchers:

@@ -89,7 +89,7 @@ Resolve a held batch: `ci/scripts/resolve_gate.sh <JUDGE_IMAGE> <BATCH_ID> appro
 ## Known failure modes
 | Symptom | Cause | Fix |
 |---|---|---|
-| API canary fails `requests` with 0 canary and 0 stable | Filebeat down (OOMKilled), no logs in ES | `kubectl -n observability get pods`. The limit is 700Mi; restart the DaemonSet. |
+| API canary fails `requests` with 0 canary and 0 stable | Filebeat down (OOMKilled), no logs in ES | `kubectl -n observability get pods`. Keep `add_kubernetes_metadata` a *global* processor: per-input copies multiply with the number of log files and OOM. Many finished Job pods can be removed with `kubectl -n settlesafe delete pod --field-selector=status.phase==Succeeded`. |
 | API canary p95 fails with unchanged code | CPU contention on the node, or the canary gets no real traffic | Check per-path latency by `track` in ES. The generator must not use keep-alive (`GEN_KEEPALIVE=0`). |
 | Builds keep scoring high | the diff since the last *successful* build is large | Expected after a failure. Get one green build. |
 | `needs_approval` on a clean build | the canary settled a catch-up window | Fixed: the baseline judges each window. If it recurs, check `per_window` in `gate_results.checks`. |

@@ -304,7 +304,8 @@ def params_from_env() -> SettlementParams:
     wm = config.window_minutes()
     raw_end = config.env_str("SCOPE_END")
     if raw_end:
-        scope_end = windows.floor_to_window(windows.parse_ts(raw_end), wm)
+        # SCOPE_END names the settlement window: settle through the end of that window
+        scope_end = windows.window_bounds(windows.parse_ts(raw_end), wm)[1]
     else:
         scope_end = windows.floor_to_window(windows.now_utc(), wm)
     dry_run = config.env_bool("DRY_RUN")

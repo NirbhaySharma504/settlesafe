@@ -11,14 +11,14 @@
 | CP3 (T+40) | 2026-12-15 11:40 | Unfinished DEPTH merged only if its tests pass and it falls back cleanly; else leave it on its branch |
 | FREEZE (T+46) | 2026-12-15 17:40 | No new features. B7 only |
 
-**Current block:** B0
-**Current status:** scaffold done; waiting on the user's B0 manual steps
+**Current block:** B1
+**Current status:** Gate 0 green. Start B1, task 1 (`app/common`).
 
 ## Facts (fill in as they become known; never put secrets here)
 | Item | Value |
 |---|---|
 | GitHub repo URL | git@github.com:NirbhaySharma504/settlesafe.git (https://github.com/NirbhaySharma504/settlesafe) |
-| Docker Hub user | _TBD_ |
+| Docker Hub user | hades504 (image hades504/settlesafe) |
 | VM public IP | 172.198.49.227 |
 | VM private IP | 172.16.0.4 (subnet 172.16.0.0/24; no overlap with k3s 10.42/10.43 or docker 172.17) |
 | VM size actually used | Standard_D4as_v4 (4 vCPU, 16 GB, AMD x64), region India South Central, $0.182/hr |
@@ -34,15 +34,15 @@
 - [x] Mac: `brew install python@3.12 ansible`; `.venv` built (`make venv`); local Postgres 18 running (brew services) with DBs `settlesafe_test`, `settlesafe_dev`
 - [x] Mac: add the `Host ss` block to `~/.ssh/config` (PLAN §6.3) and check that `ssh ss` works
 - [x] GitHub: create a **public** repo `settlesafe`; add the teammate as collaborator
-- [ ] Docker Hub: create the public repo `settlesafe` + an access token (Read/Write). Keep the token for `ansible/secrets.yml`; never in git
+- [x] Docker Hub: create the public repo `settlesafe` + an access token (Read/Write). Keep the token for `ansible/secrets.yml`; never in git
 
 **Claude:**
 - [x] Repo scaffold, `CLAUDE.md`, `docs/PLAN.md`, `docs/PROGRESS.md`, Makefile, pyproject, requirements, .gitignore, git init
 - [x] Add the GitHub remote + first push
 - [x] `ansible/inventory.ini` with the VM IP
-- [ ] `ansible/secrets.yml` from the example (locally, gitignored)
+- [x] `ansible/secrets.yml` filled (token by user; passwords generated; chmod 600; gitignored)
 
-**Gate 0:** repo pushed; `ssh ss` works → [ ]
+**Gate 0:** repo pushed; `ssh ss` works → [x] 2026-12-13 (budget alerts + teammate SSH access still optional)
 
 ## B1 App core (5 h): PLAN §3.1, §3.2, §4.1–4.5, §4.14
 - [ ] `app/common`: config, logging (JSON, §3.3 fields), db (pool + FileDsnConnection), money, windows, checksum, schema.sql (+ roles), migrate, seed

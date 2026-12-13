@@ -1,0 +1,110 @@
+# D5: standalone Vault, file storage on a PVC, 1-share init. The unseal key and root token are written only to
+# the Mac (ansible/.secrets/vault-init.json, gitignored). After a VM/pod restart: `--tags unseal`.
+- name: Current Vault StatefulSet
+  ansible.builtin.command: kubectl -n {{ vault_namespace }} get sts vault -o jsonpath={.spec.volumeClaimTemplates}
+  environment: { KUBECONFIG: "{{ kubeconfig }}" }
+  register: vault_sts
+  failed_when: false
+  changed_when: false
+
+- name: Remove the dev-mode StatefulSet (its volumeClaimTemplates cannot be patched in place)
+  ansible.builtin.command: kubectl -n {{ vault_namespace }} delete sts vault --wait=true
+  environment: { KUBECONFIG: "{{ kubeconfig }}" }
+  when: vault_sts.rc == 0 and vault_sts.stdout | trim == ''
+  changed_when: true
+
+- name: Vault (standalone, file storage) + agent injector
+  kubernetes.core.helm:
+    name: vault
+    chart_ref: hashicorp/vault
+    chart_version: "{{ vault_chart_version }}"
+    release_namespace: "{{ vault_namespace }}"
+    create_namespace: true
+    kubeconfig: "{{ kubeconfig }}"
+    wait: false  # a sealed Vault is never Ready
+    values:
+      server:
+        dev: { enabled: false }
+        standalone:
+          enabled: true
+          config: |
+            ui = true
+            disable_mlock = true
+            listener "tcp" {
+              tls_disable = 1
+              address = "[::]:8200"
+              cluster_address = "[::]:8201"
+            }
+            storage "file" { path = "/vault/data" }
+        dataStorage: { enabled: true, size: 1Gi, storageClass: local-path }
+        service: { type: NodePort, nodePort: "{{ vault_nodeport }}" }
+        resources:
+          requests: { cpu: 50m, memory: 128Mi }
+          limits: { memory: 256Mi }
+      injector:
+        enabled: true
+        resources:
+          requests: { cpu: 25m, memory: 64Mi }
+          limits: { memory: 128Mi }
+      ui: { enabled: true }
+
+- name: Wait for the Vault API (sealed or not)
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/sys/seal-status"
+  register: seal
+  until: seal.status == 200
+  retries: 60
+  delay: 3
+  tags: [unseal]
+
+- name: Initialise (1 share) once
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/sys/init"
+    method: PUT
+    body_format: json
+    body: { secret_shares: 1, secret_threshold: 1 }
+  register: vault_init_resp
+  when: not seal.json.initialized
+  no_log: true
+
+- name: Save the unseal key + root token on the Mac only
+  ansible.builtin.copy:
+    dest: "{{ playbook_dir }}/.secrets/vault-init.json"
+    content: "{{ vault_init_resp.json | to_nice_json }}"
+    mode: "0600"
+  delegate_to: localhost
+  become: false
+  when: vault_init_resp.json is defined
+  no_log: true
+
+- name: Load the init material
+  ansible.builtin.set_fact:
+    vault_init: "{{ lookup('ansible.builtin.file', playbook_dir + '/.secrets/vault-init.json') | from_json }}"
+  no_log: true
+  tags: [unseal]
+
+- name: Unseal
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/sys/unseal"
+    method: PUT
+    body_format: json
+    body: { key: "{{ vault_init.keys_base64[0] }}" }
+  when: seal.json.sealed
+  no_log: true
+  changed_when: true
+  tags: [unseal]
+
+- name: Use the init root token for configuration
+  ansible.builtin.set_fact:
+    vault_root_token: "{{ vault_init.root_token }}"
+  no_log: true
+  tags: [unseal]
+
+- name: Wait for Vault to be active
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/sys/health"
+  register: vh
+  until: vh.status == 200
+  retries: 30
+  delay: 3
+  tags: [unseal]

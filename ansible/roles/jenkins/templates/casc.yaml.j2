@@ -78,6 +78,22 @@ jobs:
           }
         }
       }
+      pipelineJob('settlesafe-nightly') {
+        description('Nightly full suite on main (ci/Jenkinsfile.nightly): finds tests adaptive selection missed.')
+        logRotator { numToKeep(30) }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('{{ github_repo_url }}') }
+                branch('*/main')
+              }
+            }
+            scriptPath('ci/Jenkinsfile.nightly')
+            lightweight(true)
+          }
+        }
+      }
       pipelineJob('settlesafe-mutation') {
         description('Mutation + refactor corpus (ci/Jenkinsfile.mutation, PLAN §4.10): manual, runs for ~1 h.')
         logRotator { numToKeep(10) }

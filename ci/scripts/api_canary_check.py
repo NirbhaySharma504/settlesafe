@@ -5,6 +5,9 @@
 Split by the `track` field of `app.request` logs (canary vs stable). Pass when, over the bake window:
   canary 5xx rate ≤ stable 5xx rate + 1 percentage point, canary p95 ≤ 1.5 × stable p95 + 50 ms,
   and the canary served at least 30 requests (one 60 s extension, then fail closed).
+The p95 breach must be persistent: one pod serves ~10% of the traffic, so a couple of CPU stalls on a busy node
+move its window p95 a lot. If at most a third of the 15 s buckets breach the limit it is treated as transient;
+a real latency regression breaches in most buckets.
 Exit 0 pass, 1 fail. ES errors fail closed.
 """
 
@@ -21,6 +24,9 @@ import httpx
 MIN_REQUESTS = 30
 MAX_5XX_DELTA = 0.01
 P95_FACTOR, P95_SLACK_MS = 1.5, 50.0
+BUCKET = "15s"
+TRANSIENT_SHARE = 1 / 3
+MIN_BUCKET_REQUESTS = 5
 
 
 def query(since: str, until: str | None = None) -> dict:
@@ -30,7 +36,9 @@ def query(since: str, until: str | None = None) -> dict:
         "query": {"bool": {"filter": [{"term": {"event.dataset": "app.request"}}, {"range": {"@timestamp": rng}}]}},
         "aggs": {"track": {"terms": {"field": "track", "size": 5}, "aggs": {
             "errors": {"filter": {"range": {"status": {"gte": "500", "lt": "600"}}}},
-            "p95": {"percentiles": {"field": "latency_ms", "percents": [95]}}}}},
+            "p95": {"percentiles": {"field": "latency_ms", "percents": [95]}},
+            "over_time": {"date_histogram": {"field": "@timestamp", "fixed_interval": BUCKET}, "aggs": {
+                "p95": {"percentiles": {"field": "latency_ms", "percents": [95]}}}}}}},
     }
 
 
@@ -42,6 +50,13 @@ def parse(resp: dict) -> dict[str, dict]:
         out[b["key"]] = {"requests": n, "errors_5xx": int(b["errors"]["doc_count"]),
                          "error_rate": round(b["errors"]["doc_count"] / n, 4) if n else 0.0,
                          "p95_ms": None if p95 is None else round(float(p95), 1)}
+        buckets = []
+        for hb in b.get("over_time", {}).get("buckets", []):
+            v = next(iter(hb["p95"]["values"].values()), None)
+            if hb["doc_count"] >= MIN_BUCKET_REQUESTS and v is not None:
+                buckets.append(round(float(v), 1))
+        if buckets:
+            out[b["key"]]["p95_buckets"] = buckets
     return out
 
 
@@ -56,7 +71,14 @@ def decide(stats: dict[str, dict], min_requests: int = MIN_REQUESTS) -> dict:
                                 "pass": canary["error_rate"] <= limit}
         if stable["p95_ms"] is not None and canary["p95_ms"] is not None:
             p_limit = P95_FACTOR * stable["p95_ms"] + P95_SLACK_MS
-            checks["p95"] = {"value": canary["p95_ms"], "limit": round(p_limit, 1), "pass": canary["p95_ms"] <= p_limit}
+            ok = canary["p95_ms"] <= p_limit
+            checks["p95"] = {"value": canary["p95_ms"], "limit": round(p_limit, 1), "pass": ok}
+            buckets = canary.get("p95_buckets") or []
+            if not ok and buckets:
+                over = sum(v > p_limit for v in buckets)
+                share = over / len(buckets)
+                checks["p95"] |= {"buckets_over": over, "buckets": len(buckets), "pass": share <= TRANSIENT_SHARE,
+                                  "note": "transient spike" if share <= TRANSIENT_SHARE else "persistent regression"}
     else:  # no stable traffic to compare with: hold the canary to the absolute error budget only
         checks["error_rate"] = {"value": canary["error_rate"], "limit": MAX_5XX_DELTA,
                                 "pass": canary["error_rate"] <= MAX_5XX_DELTA, "note": "no stable traffic"}

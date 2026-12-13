@@ -81,3 +81,17 @@ def test_es_error_fails_closed():
 
     r = run("http://es", "t", 60, fetch=fetch, sleep=lambda s: None)
     assert r["verdict"] == "fail" and r["failed_checks"] == ["es_query"]
+
+
+def _stats(c_p95, buckets):
+    return {"stable": {"requests": 2000, "errors_5xx": 0, "error_rate": 0.0, "p95_ms": 9.0},
+            "canary": {"requests": 270, "errors_5xx": 0, "error_rate": 0.0, "p95_ms": c_p95, "p95_buckets": buckets}}
+
+
+def test_p95_transient_spike_passes_but_persistent_regression_fails():
+    from ci.scripts.api_canary_check import decide
+    spiky = decide(_stats(102.6, [1, 73, 1, 242, 0, 0]))  # build #28: two stalled buckets out of six
+    assert spiky["verdict"] == "pass" and spiky["checks"]["p95"]["note"] == "transient spike"
+    slow = decide(_stats(120.0, [110, 95, 130, 140, 88, 3]))  # slower code: most buckets breach
+    assert slow["verdict"] == "fail" and slow["checks"]["p95"]["note"] == "persistent regression"
+    assert decide(_stats(102.6, []))["verdict"] == "fail"  # no bucket evidence: the window p95 decides

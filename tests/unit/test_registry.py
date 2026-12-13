@@ -35,3 +35,12 @@ def test_unreachable_service_refuses(tmp_path):
     out = tmp_path / "d.json"
     main(["--kind", "testsel", "--candidate", str(p), "--current-url", "http://127.0.0.1:9", "--out", str(out)])
     assert json.loads(out.read_text())["promoted"] is False
+
+
+def test_nightly_misses_only_count_unselected_failures():
+    from ci.scripts.nightly_misses import misses
+    res = [{"test_id": "a", "outcome": "failed"}, {"test_id": "b", "outcome": "failed"},
+           {"test_id": "c", "outcome": "passed"}]
+    m = misses(res, ["a", "c"], "heuristic")
+    assert m["missed"] == ["b"] and m["misses"] == 1 and m["failing"] == ["a", "b"]
+    assert misses(res, [], "full")["misses"] == 0

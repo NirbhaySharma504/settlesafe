@@ -172,6 +172,25 @@ def dashboard(did: str, title: str, vis: list[dict], cols: int = 2) -> dict:
         "references": refs,
     }
 
+TRAIN = 'event.dataset : "ml.train"'
+PRED = 'event.dataset : "ml.predict"'
+MODELS = [
+    table("ss-ml-train", "Model lifecycle: candidate versions, promoted or refused, and why", "ml", TRAIN,
+          {"v": terms_col("version", "n", 20, "version"),
+           "p": terms_col("promoted", "n", 2, "promoted", dtype="boolean"),
+           "r": terms_col("reason", "n", 20, "reason"), "n": count_col("runs")}),
+    xy("ss-ml-latency", "ml-service latency (ms) by endpoint", "ml", PRED,
+       {"x": date_col(), "y": agg_col("max", "latency_ms", "max latency ms"),
+        "s": terms_col("endpoint", "y", 3, "endpoint")}, ["y"], "s"),
+    xy("ss-ml-predictions", "Predictions served, by model version", "ml", PRED,
+       {"x": date_col(), "y": count_col("predictions"), "s": terms_col("model_version", "y", 4, "model")},
+       ["y"], "s", "bar_stacked"),
+    donut("ss-ml-selection-source", "Test plans by source (ml-service model vs heuristic fallback)", "ci-builds", "",
+          terms_col("selection_source", "m", 3, "source")),
+    donut("ss-ml-risk-source", "Risk scores by source (ml-service vs base scorer)", "ci-builds", "",
+          terms_col("risk.source", "m", 3, "source")),
+]
+
 
 # Objects are written in the current (8.15) format; stamping the versions stops Kibana from running
 # legacy migrations on them during import.
@@ -179,10 +198,11 @@ TYPE_VERSIONS = {"lens": "8.9.0", "dashboard": "10.2.0"}
 
 
 def objects() -> list[dict]:
-    objs = [*APP, *SETTLE, *CI,
+    objs = [*APP, *SETTLE, *CI, *MODELS,
             dashboard("settlesafe-app", "SettleSafe 1 · App activity", APP),
             dashboard("settlesafe-settlement", "SettleSafe 2 · Settlement health", SETTLE),
-            dashboard("settlesafe-ci", "SettleSafe 3 · CI & deployments", CI)]
+            dashboard("settlesafe-ci", "SettleSafe 3 · CI & deployments", CI),
+            dashboard("settlesafe-models", "SettleSafe 4 · Models", MODELS)]
     for o in objs:
         o["coreMigrationVersion"] = "8.8.0"
         o["typeMigrationVersion"] = TYPE_VERSIONS[o["type"]]

@@ -1,0 +1,76 @@
+# D5: Vault database secrets engine → short-lived Postgres users for the payments-api (TTL 1h, max 24h).
+# vault_admin may create roles and hand out membership of settlesafe_rw, nothing else.
+- name: vault_admin login in Postgres (CREATEROLE + ADMIN of settlesafe_rw)
+  ansible.builtin.command:
+    cmd: kubectl -n settlesafe exec -i postgres-0 -c postgres -- psql -U postgres -d settlesafe -v ON_ERROR_STOP=1 -q -f -
+    stdin: |
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vault_admin') THEN
+          CREATE ROLE vault_admin LOGIN CREATEROLE;
+        END IF;
+      END $$;
+      ALTER ROLE vault_admin WITH LOGIN CREATEROLE PASSWORD '{{ vault_db_admin_password }}';
+      GRANT settlesafe_rw TO vault_admin WITH ADMIN OPTION;
+  environment: { KUBECONFIG: "{{ kubeconfig }}" }
+  no_log: true
+  changed_when: false
+
+- name: Database secrets engine
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/sys/mounts/database"
+    method: POST
+    headers: "{{ vault_headers }}"
+    body_format: json
+    body: { type: database }
+    status_code: [200, 204]
+  when: "'database/' not in mounts.json.data"
+  changed_when: true
+
+- name: Postgres connection
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/database/config/settlesafe-pg"
+    method: POST
+    headers: "{{ vault_headers }}"
+    body_format: json
+    body:
+      plugin_name: postgresql-database-plugin
+      connection_url: "postgresql://{% raw %}{{username}}:{{password}}{% endraw %}@postgres.settlesafe.svc:5432/settlesafe?sslmode=disable"
+      username: vault_admin
+      password: "{{ vault_db_admin_password }}"
+      allowed_roles: [settlesafe-app]
+    status_code: [200, 204]
+  no_log: true
+  changed_when: false
+
+- name: Role settlesafe-app (members of settlesafe_rw, valid until the lease ends)
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/database/roles/settlesafe-app"
+    method: POST
+    headers: "{{ vault_headers }}"
+    body_format: json
+    body:
+      db_name: settlesafe-pg
+      creation_statements:
+        - "CREATE ROLE \"{% raw %}{{name}}{% endraw %}\" WITH LOGIN PASSWORD '{% raw %}{{password}}{% endraw %}' VALID UNTIL '{% raw %}{{expiration}}{% endraw %}' IN ROLE settlesafe_rw;"
+      revocation_statements:
+        - "DROP ROLE IF EXISTS \"{% raw %}{{name}}{% endraw %}\";"
+      default_ttl: 1h
+      max_ttl: 24h
+    status_code: [200, 204]
+  changed_when: false
+
+- name: Check that a dynamic user can read the ledger, then revoke it
+  ansible.builtin.shell: |
+    set -euo pipefail
+    C=$(curl -sf -H "X-Vault-Token: $VT" {{ vault_addr }}/v1/database/creds/settlesafe-app)
+    U=$(jq -r .data.username <<<"$C"); P=$(jq -r .data.password <<<"$C"); L=$(jq -r .lease_id <<<"$C")
+    N=$(kubectl -n settlesafe exec postgres-0 -c postgres -- env PGPASSWORD="$P" \
+          psql -h 127.0.0.1 -U "$U" -d settlesafe -tAc "SELECT count(*) FROM merchants")
+    curl -sf -X PUT -H "X-Vault-Token: $VT" -d "{\"lease_id\":\"$L\"}" {{ vault_addr }}/v1/sys/leases/revoke
+    echo "merchants=$N"
+  args: { executable: /bin/bash }
+  environment: { KUBECONFIG: "{{ kubeconfig }}", VT: "{{ vault_root_token }}" }
+  register: dyn_check
+  no_log: true
+  changed_when: false
+  failed_when: "'merchants=50' not in dyn_check.stdout"

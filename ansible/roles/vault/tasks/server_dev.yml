@@ -1,0 +1,32 @@
+# CORE fallback: in-memory dev server (data lost on restart; re-run --tags vault).
+- name: Vault (dev mode) + agent injector
+  kubernetes.core.helm:
+    name: vault
+    chart_ref: hashicorp/vault
+    chart_version: "{{ vault_chart_version }}"
+    release_namespace: "{{ vault_namespace }}"
+    create_namespace: true
+    kubeconfig: "{{ kubeconfig }}"
+    wait: true
+    values:
+      server:
+        dev: { enabled: true, devRootToken: "{{ vault_root_token }}" }
+        service: { type: NodePort, nodePort: "{{ vault_nodeport }}" }
+        resources:
+          requests: { cpu: 50m, memory: 128Mi }
+          limits: { memory: 256Mi }
+      injector:
+        enabled: true
+        resources:
+          requests: { cpu: 25m, memory: 64Mi }
+          limits: { memory: 128Mi }
+      ui: { enabled: true }
+  no_log: true
+
+- name: Wait for Vault
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/sys/health"
+  register: vh
+  until: vh.status == 200
+  retries: 30
+  delay: 3

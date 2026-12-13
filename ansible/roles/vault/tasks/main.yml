@@ -6,42 +6,33 @@
     repo_url: https://helm.releases.hashicorp.com
   environment: { KUBECONFIG: "{{ kubeconfig }}" }
 
-- name: Vault (dev mode) + agent injector
-  kubernetes.core.helm:
-    name: vault
-    chart_ref: hashicorp/vault
-    chart_version: "{{ vault_chart_version }}"
-    release_namespace: "{{ vault_namespace }}"
-    create_namespace: true
-    kubeconfig: "{{ kubeconfig }}"
-    wait: true
-    values:
-      server:
-        dev: { enabled: true, devRootToken: "{{ vault_root_token }}" }
-        service: { type: NodePort, nodePort: "{{ vault_nodeport }}" }
-        resources:
-          requests: { cpu: 50m, memory: 128Mi }
-          limits: { memory: 256Mi }
-      injector:
-        enabled: true
-        resources:
-          requests: { cpu: 25m, memory: 64Mi }
-          limits: { memory: 128Mi }
-      ui: { enabled: true }
-  no_log: true
-
-- name: Wait for Vault
-  ansible.builtin.uri:
-    url: "{{ vault_addr }}/v1/sys/health"
-  register: vh
-  until: vh.status == 200
-  retries: 30
-  delay: 3
+- name: Vault server ({{ vault_mode }})
+  ansible.builtin.include_tasks:
+    file: "server_{{ vault_mode }}.yml"
+    apply: { tags: [vault] }
+  tags: [vault, unseal]
 
 - name: Vault API defaults
   ansible.builtin.set_fact:
     vault_headers: { X-Vault-Token: "{{ vault_root_token }}" }
   no_log: true
+
+- name: Mounted secrets engines
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/sys/mounts"
+    headers: "{{ vault_headers }}"
+  register: mounts
+
+- name: KV v2 at secret/ (standalone; dev mode mounts it itself)
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/sys/mounts/secret"
+    method: POST
+    headers: "{{ vault_headers }}"
+    body_format: json
+    body: { type: kv, options: { version: "2" } }
+    status_code: [200, 204]
+  when: "'secret/' not in mounts.json.data"
+  changed_when: true
 
 - name: KV secrets (values from secrets.yml)
   ansible.builtin.uri:
@@ -178,3 +169,9 @@
   register: k8s_login
   changed_when: false
   failed_when: "'settlesafe-app' not in k8s_login.stdout"
+
+- name: Dynamic Postgres credentials (D5)
+  ansible.builtin.include_tasks:
+    file: database.yml
+    apply: { tags: [vault] }
+  when: vault_mode == 'standalone'

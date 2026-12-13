@@ -1,4 +1,6 @@
 vault_namespace: vault
+# standalone (D5: file storage, unseal, dynamic DB creds) | dev (CORE fallback: in-memory, KV only)
+vault_mode: standalone
 vault_nodeport: 30820
 vault_addr: "http://127.0.0.1:{{ vault_nodeport }}"
 vault_chart_version: "0.29.1"
@@ -12,3 +14,5 @@ vault_k8s_roles:
   - { name: settlesafe-app, sa: settlesafe, policy: settlesafe-app }
   - { name: settlesafe-migrate, sa: settlesafe-migrate, policy: settlesafe-migrate }
   - { name: postgres, sa: postgres, policy: postgres }
+# D5: Postgres login Vault uses to create the short-lived app users (gitignored, generated on the Mac)
+vault_db_admin_password: "{{ lookup('ansible.builtin.password', playbook_dir + '/.secrets/vault-db-admin-password length=32 chars=ascii_letters,digits') }}"

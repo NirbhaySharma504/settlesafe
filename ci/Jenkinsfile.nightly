@@ -1,0 +1,52 @@
+// settlesafe-nightly (PLAN §4.12, D4): full suite on main every night; failing tests that the last main build's
+// adaptive plan did not select are "misses" (logged as ci.nightly + per-test ci.test events with job=nightly).
+pipeline {
+  agent any
+  triggers { cron('H 1 * * *') }
+  options {
+    disableConcurrentBuilds()
+    timestamps()
+    timeout(time: 30, unit: 'MINUTES')
+  }
+  environment {
+    VENV = '/opt/settlesafe-ci/venv'
+    CI_PG_PORT = '55498'  // not the main pipeline's port: both may run at once
+    PLAN_DIR = '/var/lib/jenkins/jobs/settlesafe-main/builds/lastSuccessfulBuild/archive/reports'
+  }
+  stages {
+    stage('Full suite') {
+      steps {
+        sh '''
+          rm -rf reports && mkdir -p reports
+          docker compose -p "nightly-$BUILD_NUMBER" -f deploy/docker-compose.ci.yml up -d --wait
+          set +e
+          TEST_DATABASE_URL="postgresql://postgres:ci@127.0.0.1:$CI_PG_PORT/settlesafe_test" \
+            "$VENV/bin/pytest" -n 4 -q -p no:cacheprovider --junitxml=reports/junit.xml
+          echo $? > reports/pytest.rc
+          set -e
+        '''
+      }
+    }
+    stage('Misses') {
+      steps {
+        sh '''
+          "$VENV/bin/python" -m ci.scripts.nightly_misses reports/junit.xml --plan-dir "$PLAN_DIR" --out reports/misses.json
+          "$VENV/bin/python" -m ci.scripts.ship_junit reports/junit.xml --build-number "$BUILD_NUMBER" \
+              --job settlesafe-nightly --selected "$PLAN_DIR/tests.txt" || true
+          "$VENV/bin/python" -m ci.scripts.post_event ci.nightly --json reports/misses.json || true
+        '''
+        script {
+          def m = readJSON file: 'reports/misses.json'
+          currentBuild.description = "failing ${m.failing.size()}, missed by selection ${m.misses} (${m.selection_mode})"
+          if (readFile('reports/pytest.rc').trim() != '0') { unstable('nightly full suite has failures') }
+        }
+      }
+    }
+  }
+  post {
+    always {
+      sh 'docker compose -p "nightly-$BUILD_NUMBER" -f deploy/docker-compose.ci.yml down -v || true'
+      archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true
+    }
+  }
+}

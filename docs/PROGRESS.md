@@ -143,6 +143,9 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
     AUC 0.866 vs JIT prior alone 0.368 on 346 labelled changes. Served as max(JIT, project): the corpus confounds
     diff shape with label (1-line mutants vs larger refactors), so alone it would under-score big real commits.
   - [x] dashboard 4 "SettleSafe 4 · Models" imported
+  - **D3 gate GREEN (02:20 IST):** builds #32/#33 ran `selection_mode=model` (212/249 tests, source ml-service).
+    Drill with ml-service scaled to 0 (CI clients on the VM): risk → `source: base` (same tier), test plan →
+    `heuristic` (74/249), both with `service_error: ConnectError`; scaled back to 1.
   - Build #29 (D5 + D3 clients) SUCCESS: high tier (approved by Claude), 2 canary windows passed, dynamic-creds API canary passed.
 - Gate 4 drill by the user (build #26, 2026-12-14 01:00–01:22 IST): `RISK_MODEL`=corrupt → fallback **high**, full suite 232/232,
   user approved the Deploy input and the gate's needs_approval (false volume flag, fixed in 5190507). The API canary then

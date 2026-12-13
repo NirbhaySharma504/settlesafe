@@ -186,7 +186,8 @@ E2, E3, E5, E6, E7 final and E1 partial. Remaining:
      (rows tagged e1f-/e1c-): caught per layer, false rollbacks on clean (target 0), 0 duplicates, bucket-0 leftovers 0.
    - Note: the E7 mutant rows are in the same file.
    - Note: rounding-drift run 1 also tripped `volume_baseline`.
-2. **E4** (after E1, so the canary runs don't compete):
+2. **E4** is queued: `/opt/settlesafe-data/run-e4.sh` (same as `ci/scripts/hpa_experiment.sh`) starts by itself after
+   E1-DONE and writes `/opt/settlesafe/reports/e4/` (log ends `E4-DONE`, ~20 min). Then summarise it. Original plan:
    - `kubectl -n settlesafe get hpa -w` while running the load Job `deploy/k8s/jobs/load-spike.yaml` (RATE=400, 5 min).
    - Record replicas over time, p95 and throughput from `gen.summary` in ES, against the 2-replica baseline.
    - Fill the E4 section of `results.md`.

@@ -174,6 +174,8 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
 - [~] E1–E5 (+ E6/E7 if landed) → `docs/results.md`
   - E1 running on the VM since ~02:10 IST: `/opt/settlesafe-data/run-e1.sh` (3 × 5 faults, TAG e1f; then 8 clean, TAG
     e1c) → `/opt/settlesafe/reports/fault_experiment.jsonl`, log `reports/e1-run.out` (ends with E1-DONE, ~70 min).
+  - E4 queued 02:20 IST: `/opt/settlesafe-data/run-e4.sh` (= `ci/scripts/hpa_experiment.sh`) starts after E1-DONE;
+    output `/opt/settlesafe/reports/e4/` (baseline/hpa replicas.tsv + summary.jsonl, log ends E4-DONE).
   - E3 ✓ (32 builds), E5 ✓ (26 deploys, 12,699 probes, 0 errors) in results.md; HANDOFF-50 written 02:15 IST.
   - Collector: `python -m ci.scripts.collect_results` (run in /opt/settlesafe on the VM) → docs/results/e1/e3/e5 json.
 - [~] `docs/report.md` ✓ (E1/E4 lines to finalise), `runbook.md` ✓, `demo-script.md` ✓, `results.md` (draft), `form-text.md` ✓; course form text (PLAN §10, only claims that landed)

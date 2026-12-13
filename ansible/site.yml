@@ -11,4 +11,6 @@
     - { role: docker, tags: [docker] }
     - { role: k3s, tags: [k3s] }
     - { role: elk, tags: [elk] }
+    - { role: vault, tags: [vault] }
+    - { role: jenkins, tags: [jenkins] }
     - { role: app_deploy, tags: [app_deploy] }

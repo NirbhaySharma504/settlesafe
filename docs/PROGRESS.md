@@ -11,8 +11,8 @@
 | CP3 (T+40) | 2026-12-15 11:40 | Unfinished DEPTH merged only if its tests pass and it falls back cleanly; else leave it on its branch |
 | FREEZE (T+46) | 2026-12-15 17:40 | No new features. B7 only |
 
-**Current block:** B2
-**Current status:** B1 green. B2 in progress (Ansible roles, Dockerfile, k8s base).
+**Current block:** B3
+**Current status:** Gate B2 green. B3 built and verified by hand on the VM (Gate 1 needs the GitHub webhook + a banner push through Jenkins). B4: Vault done; HPA spike, dashboards and idempotency next.
 
 ## Facts (fill in as they become known; never put secrets here)
 | Item | Value |
@@ -56,25 +56,25 @@
 **Gate B1:** `make test itest` green → [x] 2026-12-13 22:45 IST: 163 tests pass (31 safety), serial and `-n 4`; ruff clean
 
 ## B2 Platform base (4 h): PLAN §6.1, §1
-- [ ] Ansible roles `common`, `docker`, `k3s`, `elk` + `site.yml`
+- [x] Ansible roles `common`, `docker`, `k3s`, `elk`, `app_deploy` + `site.yml` (first run: ok=44 changed=27 failed=0)
 - [x] ~~Self-deallocate at 06:00 IST~~ dropped: the user chose to keep the VM running 24/7 until the demo (≈ ₹410/day, ≈ ₹1,100 total, well inside the credit)
-- [ ] Logstash pipeline, ES index templates
-- [ ] Dockerfile, `docker-compose.yml` (local stack), `docker-compose.ci.yml` (CI Postgres)
-- [ ] `deploy/k8s/base` (temporary plain DB Secret)
+- [x] Logstash pipeline, ES index template, 8 Kibana data views
+- [x] Dockerfile, `docker-compose.yml` (local stack), `docker-compose.ci.yml` (CI Postgres)
+- [x] `deploy/k8s/base` (temporary plain DB Secret rendered by `app_deploy`, never in git)
 
-**Gate B2:** app runs in k3s; ES up → [ ]
+**Gate B2:** app runs in k3s; ES up → [x] 2026-12-13 23:05 IST: postgres, payments-api ×2 + HPA, generator, settlement/recon CronJobs running; 6 stable batches released, recon PASS, 0 stale unsettled; ES/Logstash/Kibana up
 
 ## B3 Pipeline (4 h): PLAN §5, §6.4
-- [ ] Ansible `jenkins` (JCasC, plugins, CI venv, kubeconfig) + `app_deploy`
-- [ ] Jenkinsfile stages 1, 5–8, 11–13 (full suite; Docker Hub creds temporarily in Jenkins)
+- [x] Ansible `jenkins` (JCasC: admin, `dockerhub` credential, job `settlesafe-main` with githubPush + pollSCM fallback; plugins; CI venv; kubeconfig) + `app_deploy`
+- [x] Jenkinsfile stages 1, 5–8, 11–13 (full suite; Docker Hub creds temporarily in Jenkins). Every stage's commands were run by hand as the `jenkins` user on the VM: 170 tests passed against the CI Postgres, image `hades504/settlesafe:b3test-1` pushed, migrate Job complete, rolling update with **91 probes / 0 errors**, CronJobs + generator promoted
 - [ ] GitHub webhook → `http://<IP>:8080/github-webhook/`
-- [ ] Filebeat DaemonSet → Logstash; `post_event.py`, `ship_junit.py`, `zero_downtime_check.py`
+- [x] Filebeat DaemonSet → Logstash (app-logs ≈ 10k docs, settlement/recon results indexed); `post_event.py`, `ship_junit.py`, `zero_downtime_check.py` (+ 7 unit tests)
 
 **Gate 1 (20 marks):** banner push → webhook → tests → Docker Hub → rolling deploy → refresh shows the new build; logs in Kibana; 0 generator errors → [ ]
 
 ## B4 Advanced (4 h): PLAN §1 Secrets, §6.1
-- [ ] Vault role (dev, KV, policies, k8s auth, injector for api/jobs/postgres, AppRole → Jenkins `withVault`)
-- [ ] Remove temporary secrets (k8s Secret, Jenkins Docker Hub credential)
+- [x] Vault role (dev via Helm chart 0.29.1, KV v2, 4 policies in `vault/policies/`, k8s auth roles per SA, injector for api (sidecar) / CronJobs + migrate + postgres (init-only), AppRole → Jenkins `withVault`; fixed dev root token + AppRole ids in gitignored `ansible/.secrets/` so `--tags vault` restores identities after a restart). Verified: `/vault/secrets/db` in api pods, withVault test build read Docker Hub creds (masked)
+- [x] Remove temporary secrets: `settlesafe-db` Secret deleted (no Secrets left in the namespace), Jenkins holds only `vault-approle`
 - [ ] HPA + spike runbook
 - [ ] Idempotency pass (re-run ≈ 0 changed)
 - [ ] Kibana dashboards 1–2
@@ -122,6 +122,8 @@
 |---|---|---|---|
 | 2026-12-13 19:45 | B0 | Repo scaffold + context files | 0.2 h |
 | 2026-12-13 22:45 | B1 | App core: common, API + dashboard, generator, settlement (+dry-run), recon, gate; 163 tests | 1.5 h |
+| 2026-12-13 23:05 | B2 | Ansible common/docker/k3s/elk/app_deploy, Dockerfile, compose, k8s base, Logstash + template; VM provisioned | 0.5 h |
+| 2026-12-13 23:20 | B3 | Jenkins role + JCasC, Jenkinsfile, Filebeat, CI scripts; stages run by hand on VM | 0.5 h |
 
 ## Deviations from PLAN
 | When | What | Why |
@@ -130,6 +132,9 @@
 | 2026-12-13 | No Azure auto-shutdown | Not supported in India South Central. The user decided to keep the VM running 24/7 until the demo (≈ ₹1,100 total), so no self-deallocate cron. This also lets the mutation corpus (D2) run overnight. |
 | 2026-12-13 | Fault design refined (PLAN §4.7): **rounding-drift** = MDR charged per transaction (`sum(fee_for(a))`) instead of per window, integer-only | A safety test forbids float literals in money paths, so the float version would be caught by tests. The per-txn version passes all fixtures (amounts are multiples of 200) and is caught by recon net + shadow. |
 | 2026-12-13 | Fault design refined: **timezone-slip** lives in `settlement_job.params_from_env`: `SCOPE_END` parsed with `strptime(..., '%Y-%m-%dT%H:%M:%SZ').astimezone(UTC)` (naive → local). App pods set `TZ=IST-5:30` (POSIX form, no tzdata needed), so the canary scope shifts 5.5 h back → 0 of 0 settled | The canary always passes `SCOPE_END`, so a "now()" bug would never run in the canary. The env-parsing glue is the deliberately untested seam. |
+| 2026-12-13 | Jenkins on **Java 21** (PLAN §1 says JDK 17); apt key `jenkins.io-2026.key` | Jenkins 2.580.x LTS requires Java 21; the 2023 signing key was rotated. |
+| 2026-12-13 | Dockerfile: `pip install` uses an OpenSSL config limited to classic curves | OpenSSL 3.5 (python:3.12-slim) sends a post-quantum key share; those TLS handshakes to PyPI's CDN time out from the Azure VM (classic curves work; MSS clamping did not help). Only affects the build's download step. |
+| 2026-12-13 | JCasC: no `crumbIssuer` block | `excludeClientIPFromCrumb` no longer exists in current Jenkins; defaults are fine. |
 | 2026-12-13 | Local Mac Postgres is 18 (Homebrew), not 16 | Already installed; only used for local tests. CI and k3s use PG 16 as planned. |
 
 ## Blockers / notes

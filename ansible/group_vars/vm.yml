@@ -12,3 +12,4 @@ image_repo: "{{ dockerhub_user }}/settlesafe"
 app_namespace: settlesafe
 timezone: Asia/Kolkata
 swap_size_mb: 4096
+vault_managed_db: true

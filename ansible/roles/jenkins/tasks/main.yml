@@ -1,0 +1,145 @@
+- name: Java runtime (Jenkins LTS needs Java 21)
+  ansible.builtin.apt:
+    name: [openjdk-21-jre-headless, fontconfig]
+    state: present
+
+- name: Jenkins apt key
+  ansible.builtin.get_url:
+    url: https://pkg.jenkins.io/debian-stable/jenkins.io-2026.key
+    dest: /usr/share/keyrings/jenkins-keyring.asc
+    force: true
+    mode: "0644"
+
+- name: Jenkins apt repo (LTS)
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/usr/share/keyrings/jenkins-keyring.asc] https://pkg.jenkins.io/debian-stable binary/"
+    filename: jenkins
+    state: present
+
+- name: Jenkins package
+  ansible.builtin.apt:
+    name: jenkins
+    state: present
+    update_cache: true
+
+- name: Jenkins can use docker
+  ansible.builtin.user:
+    name: jenkins
+    groups: docker
+    append: true
+  notify: Restart jenkins
+
+- name: Secrets for JCasC (root-only environment file)
+  ansible.builtin.copy:
+    dest: /etc/default/jenkins-casc
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      JENKINS_ADMIN_PASSWORD={{ jenkins_admin_password }}
+  no_log: true
+  notify: Restart jenkins
+
+- name: systemd override (JAVA_OPTS, JCasC, env file)
+  block:
+    - name: override dir
+      ansible.builtin.file:
+        path: /etc/systemd/system/jenkins.service.d
+        state: directory
+        mode: "0755"
+    - name: override.conf
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/jenkins.service.d/override.conf
+        mode: "0644"
+        content: |
+          [Service]
+          Environment="JAVA_OPTS={{ jenkins_java_opts }}"
+          Environment="CASC_JENKINS_CONFIG={{ jenkins_home }}/casc.yaml"
+          Environment="KUBECONFIG={{ jenkins_home }}/.kube/config"
+          EnvironmentFile=/etc/default/jenkins-casc
+          EnvironmentFile=/etc/default/jenkins-vault
+          TimeoutStartSec=600
+      notify: Restart jenkins
+
+- name: JCasC file
+  ansible.builtin.template:
+    src: casc.yaml.j2
+    dest: "{{ jenkins_home }}/casc.yaml"
+    owner: jenkins
+    group: jenkins
+    mode: "0640"
+  notify: Restart jenkins
+
+- name: Plugin installation manager
+  ansible.builtin.get_url:
+    url: "https://github.com/jenkinsci/plugin-installation-manager-tool/releases/download/{{ plugin_manager_version }}/jenkins-plugin-manager-{{ plugin_manager_version }}.jar"
+    dest: /opt/jenkins-plugin-manager.jar
+    mode: "0644"
+
+- name: Plugins
+  ansible.builtin.command: >-
+    java -jar /opt/jenkins-plugin-manager.jar --war /usr/share/java/jenkins.war
+    --plugin-download-directory {{ jenkins_home }}/plugins
+    --plugins {{ jenkins_plugins | join(' ') }}
+  args:
+    creates: "{{ jenkins_home }}/plugins/configuration-as-code.jpi"
+  notify: Restart jenkins
+
+- name: Plugin ownership
+  ansible.builtin.file:
+    path: "{{ jenkins_home }}/plugins"
+    owner: jenkins
+    group: jenkins
+    recurse: true
+
+- name: kubeconfig for Jenkins
+  block:
+    - name: ~jenkins/.kube
+      ansible.builtin.file:
+        path: "{{ jenkins_home }}/.kube"
+        state: directory
+        owner: jenkins
+        mode: "0700"
+    - name: copy kubeconfig
+      ansible.builtin.copy:
+        src: "{{ kubeconfig }}"
+        dest: "{{ jenkins_home }}/.kube/config"
+        remote_src: true
+        owner: jenkins
+        mode: "0600"
+
+- name: CI Python venv
+  block:
+    - name: venv dir
+      ansible.builtin.file:
+        path: /opt/settlesafe-ci
+        state: directory
+        owner: jenkins
+        group: jenkins
+        mode: "0755"
+    - name: venv with dev + ML requirements
+      become_user: jenkins
+      ansible.builtin.pip:
+        requirements: "{{ item }}"
+        virtualenv: "{{ ci_venv }}"
+        virtualenv_command: python3 -m venv
+      loop:
+        - "{{ repo_dir }}/requirements-dev.txt"
+        - "{{ repo_dir }}/requirements-ml.txt"
+
+- name: No stray Docker Hub login left in Jenkins' home (credentials come from Vault per build)
+  ansible.builtin.file:
+    path: "{{ jenkins_home }}/.docker/config.json"
+    state: absent
+
+- name: Flush handlers (restart Jenkins now if needed)
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Jenkins
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8080/login
+    status_code: 200
+  register: jl
+  until: jl.status == 200
+  retries: 60
+  delay: 5

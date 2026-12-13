@@ -13,7 +13,19 @@ spec:
   replicas: 1
   selector: { matchLabels: { app: postgres } }
   template:
-    metadata: { labels: { app: postgres } }
+    metadata:
+      labels: { app: postgres }
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: postgres
+        vault.hashicorp.com/agent-pre-populate-only: "true"
+        vault.hashicorp.com/agent-requests-cpu: 10m
+        vault.hashicorp.com/agent-limits-cpu: 100m
+        vault.hashicorp.com/agent-requests-mem: 32Mi
+        vault.hashicorp.com/agent-limits-mem: 64Mi
+        vault.hashicorp.com/agent-inject-secret-pg-password: secret/data/settlesafe/pg-superuser
+        vault.hashicorp.com/agent-inject-template-pg-password: |
+          {{- with secret "secret/data/settlesafe/pg-superuser" -}}{{ .Data.data.password }}{{- end }}
     spec:
       serviceAccountName: postgres
       containers:
@@ -23,8 +35,7 @@ spec:
           env:
             - { name: POSTGRES_DB, value: settlesafe }
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
-            - name: POSTGRES_PASSWORD
-              valueFrom: { secretKeyRef: { name: settlesafe-db, key: POSTGRES_PASSWORD } }
+            - { name: POSTGRES_PASSWORD_FILE, value: /vault/secrets/pg-password }
           ports: [{ containerPort: 5432, name: pg }]
           readinessProbe:
             exec: { command: ["pg_isready", "-U", "postgres", "-d", "settlesafe"] }

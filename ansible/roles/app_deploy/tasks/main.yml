@@ -69,7 +69,7 @@
   changed_when: "'configured' in pg_apply.stdout or 'created' in pg_apply.stdout"
 
 - name: Wait for PostgreSQL
-  ansible.builtin.command: kubectl -n {{ app_namespace }} rollout status statefulset/postgres --timeout=180s
+  ansible.builtin.command: kubectl -n {{ app_namespace }} rollout status statefulset/postgres --timeout=300s
   environment: { KUBECONFIG: "{{ kubeconfig }}" }
   changed_when: false
 
@@ -112,3 +112,22 @@
 - name: Deployed version
   ansible.builtin.debug:
     msg: "{{ version.json }}"
+
+- name: Remove the temporary plain DB Secret once Vault injects credentials (B4)
+  when: vault_managed_db | default(false)
+  block:
+    - name: Delete Secret settlesafe-db
+      ansible.builtin.command: kubectl -n {{ app_namespace }} delete secret settlesafe-db --ignore-not-found
+      environment: { KUBECONFIG: "{{ kubeconfig }}" }
+      register: secret_del
+      changed_when: "'deleted' in secret_del.stdout"
+    - name: Delete the rendered Secret file
+      ansible.builtin.file:
+        path: /root/.settlesafe-db-secret.yaml
+        state: absent
+
+- name: Filebeat (container logs → Logstash)
+  ansible.builtin.command: kubectl apply -f {{ k8s_base_dir }}/70-filebeat.yaml
+  environment: { KUBECONFIG: "{{ kubeconfig }}" }
+  register: fb_apply
+  changed_when: "'configured' in fb_apply.stdout or 'created' in fb_apply.stdout"

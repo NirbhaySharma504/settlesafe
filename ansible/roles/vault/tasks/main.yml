@@ -1,0 +1,180 @@
+# CORE Vault (PLAN §1 Secrets): dev mode via Helm, injector on, KV v2, one policy per consumer,
+# Kubernetes auth for pods, AppRole for Jenkins. Re-run with `--tags vault` after a VM/pod restart.
+- name: HashiCorp Helm repo
+  kubernetes.core.helm_repository:
+    name: hashicorp
+    repo_url: https://helm.releases.hashicorp.com
+  environment: { KUBECONFIG: "{{ kubeconfig }}" }
+
+- name: Vault (dev mode) + agent injector
+  kubernetes.core.helm:
+    name: vault
+    chart_ref: hashicorp/vault
+    chart_version: "{{ vault_chart_version }}"
+    release_namespace: "{{ vault_namespace }}"
+    create_namespace: true
+    kubeconfig: "{{ kubeconfig }}"
+    wait: true
+    values:
+      server:
+        dev: { enabled: true, devRootToken: "{{ vault_root_token }}" }
+        service: { type: NodePort, nodePort: "{{ vault_nodeport }}" }
+        resources:
+          requests: { cpu: 50m, memory: 128Mi }
+          limits: { memory: 256Mi }
+      injector:
+        enabled: true
+        resources:
+          requests: { cpu: 25m, memory: 64Mi }
+          limits: { memory: 128Mi }
+      ui: { enabled: true }
+  no_log: true
+
+- name: Wait for Vault
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/sys/health"
+  register: vh
+  until: vh.status == 200
+  retries: 30
+  delay: 3
+
+- name: Vault API defaults
+  ansible.builtin.set_fact:
+    vault_headers: { X-Vault-Token: "{{ vault_root_token }}" }
+  no_log: true
+
+- name: KV secrets (values from secrets.yml)
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/secret/data/{{ item.path }}"
+    method: POST
+    headers: "{{ vault_headers }}"
+    body_format: json
+    body: { data: "{{ item.data }}" }
+  loop:
+    - path: settlesafe/db
+      data:
+        username: settlesafe_app
+        password: "{{ app_db_password }}"
+        dsn: "postgresql://settlesafe_app:{{ app_db_password | urlencode }}@postgres.settlesafe.svc:5432/settlesafe"
+    - path: settlesafe/pg-superuser
+      data:
+        password: "{{ postgres_superuser_password }}"
+        dsn: "postgresql://postgres:{{ postgres_superuser_password | urlencode }}@postgres.settlesafe.svc:5432/settlesafe"
+    - path: ci/dockerhub
+      data: { username: "{{ dockerhub_user }}", token: "{{ dockerhub_token }}" }
+  no_log: true
+  changed_when: false
+
+- name: Policies (vault/policies/*.hcl)
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/sys/policies/acl/{{ item | basename | splitext | first }}"
+    method: PUT
+    headers: "{{ vault_headers }}"
+    body_format: json
+    body: { policy: "{{ lookup('ansible.builtin.file', item) }}" }
+    status_code: [200, 204]
+  loop: "{{ query('ansible.builtin.fileglob', vault_policy_dir + '/*.hcl') }}"
+  changed_when: false
+
+- name: Enabled auth methods
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/sys/auth"
+    headers: "{{ vault_headers }}"
+  register: auths
+
+- name: Enable kubernetes and approle auth
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/sys/auth/{{ item }}"
+    method: POST
+    headers: "{{ vault_headers }}"
+    body_format: json
+    body: { type: "{{ item }}" }
+    status_code: [200, 204]
+  loop: [kubernetes, approle]
+  when: (item ~ '/') not in auths.json.data
+  changed_when: true
+
+- name: Kubernetes auth uses the in-cluster API (Vault's own service account reviews tokens)
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/auth/kubernetes/config"
+    method: POST
+    headers: "{{ vault_headers }}"
+    body_format: json
+    body: { kubernetes_host: "https://kubernetes.default.svc:443" }
+    status_code: [200, 204]
+  changed_when: false
+
+- name: Kubernetes auth roles (one per consumer service account)
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/auth/kubernetes/role/{{ item.name }}"
+    method: POST
+    headers: "{{ vault_headers }}"
+    body_format: json
+    body:
+      bound_service_account_names: ["{{ item.sa }}"]
+      bound_service_account_namespaces: ["settlesafe"]
+      token_policies: ["{{ item.policy }}"]
+      token_ttl: 1h
+      token_max_ttl: 24h
+    status_code: [200, 204]
+  loop: "{{ vault_k8s_roles }}"
+  changed_when: false
+
+- name: AppRole for Jenkins (fixed role id)
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/auth/approle/role/jenkins{{ item.suffix }}"
+    method: POST
+    headers: "{{ vault_headers }}"
+    body_format: json
+    body: "{{ item.body }}"
+    status_code: [200, 204]
+  loop:
+    - { suffix: "", body: { token_policies: [jenkins], token_ttl: 20m, token_max_ttl: 1h, secret_id_ttl: 0 } }
+    - { suffix: "/role-id", body: { role_id: "{{ jenkins_role_id }}" } }
+  no_log: true
+  changed_when: false
+
+- name: Does the Jenkins secret id still log in?
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/auth/approle/login"
+    method: POST
+    body_format: json
+    body: { role_id: "{{ jenkins_role_id }}", secret_id: "{{ jenkins_secret_id }}" }
+    status_code: [200, 400]
+  register: approle_login
+  no_log: true
+
+- name: Register the fixed Jenkins secret id (after a dev-mode restart)
+  when: approle_login.status != 200
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/auth/approle/role/jenkins/custom-secret-id"
+    method: POST
+    headers: "{{ vault_headers }}"
+    body_format: json
+    body: { secret_id: "{{ jenkins_secret_id }}" }
+  no_log: true
+  changed_when: true
+
+- name: AppRole credentials for Jenkins (root-only env file read by systemd)
+  ansible.builtin.copy:
+    dest: /etc/default/jenkins-vault
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      VAULT_ADDR={{ vault_addr }}
+      VAULT_ROLE_ID={{ jenkins_role_id }}
+      VAULT_SECRET_ID={{ jenkins_secret_id }}
+  no_log: true
+
+- name: Check that pods' service accounts can log in (settlesafe-app)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    JWT=$(kubectl -n settlesafe create token settlesafe --duration=10m)
+    curl -sf -X POST {{ vault_addr }}/v1/auth/kubernetes/login \
+      -d "{\"role\":\"settlesafe-app\",\"jwt\":\"$JWT\"}" | jq -r '.auth.policies | join(",")'
+  args: { executable: /bin/bash }
+  environment: { KUBECONFIG: "{{ kubeconfig }}" }
+  register: k8s_login
+  changed_when: false
+  failed_when: "'settlesafe-app' not in k8s_login.stdout"

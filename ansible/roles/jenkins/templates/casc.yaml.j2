@@ -1,0 +1,64 @@
+# Jenkins configuration as code (rendered by Ansible; secrets come from the systemd EnvironmentFile).
+jenkins:
+  systemMessage: "SettleSafe CI: GitHub webhook → tests → Docker Hub → k3s → settlement canary"
+  numExecutors: 2
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+unclassified:
+  location:
+    url: "http://{{ ansible_host }}:8080/"
+  timestamper:
+    allPipelines: true
+  hashicorpVault:
+    configuration:
+      vaultUrl: "${VAULT_ADDR}"
+      vaultCredentialId: vault-approle
+      engineVersion: 2
+      timeout: 30
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          # Jenkins holds only its Vault AppRole; CI secrets (Docker Hub) are read with withVault at build time.
+          - vaultAppRoleCredential:
+              id: vault-approle
+              scope: GLOBAL
+              description: Vault AppRole (policy jenkins → secret/ci/*)
+              path: approle
+              roleId: "${VAULT_ROLE_ID}"
+              secretId: "${VAULT_SECRET_ID}"
+jobs:
+  - script: |
+      pipelineJob('settlesafe-main') {
+        description('Main delivery pipeline (ci/Jenkinsfile): push to main → test → image → k3s.')
+        properties {
+          githubProjectUrl('{{ github_repo_url | regex_replace('\\.git$', '') }}')
+          pipelineTriggers {
+            triggers {
+              githubPush()
+              pollSCM { scmpoll_spec('H/5 * * * *') }
+            }
+          }
+        }
+        logRotator { numToKeep(50) }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('{{ github_repo_url }}') }
+                branch('*/main')
+              }
+            }
+            scriptPath('ci/Jenkinsfile')
+            lightweight(true)
+          }
+        }
+      }

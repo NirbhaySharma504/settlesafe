@@ -12,7 +12,18 @@ spec:
     type: RollingUpdate
     rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }   # zero-downtime "live patching"
   template:
-    metadata: { labels: { app: payments-api, track: stable } }
+    metadata:
+      labels: { app: payments-api, track: stable }
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: settlesafe-app
+        vault.hashicorp.com/agent-requests-cpu: 10m
+        vault.hashicorp.com/agent-limits-cpu: 100m
+        vault.hashicorp.com/agent-requests-mem: 32Mi
+        vault.hashicorp.com/agent-limits-mem: 64Mi
+        vault.hashicorp.com/agent-inject-secret-db: secret/data/settlesafe/db
+        vault.hashicorp.com/agent-inject-template-db: |
+          {{- with secret "secret/data/settlesafe/db" -}}{{ .Data.data.dsn }}{{- end }}
     spec:
       serviceAccountName: settlesafe
       terminationGracePeriodSeconds: 30
@@ -23,8 +34,6 @@ spec:
           env:
             - { name: SERVICE_NAME, value: payments-api }
             - { name: TRACK, value: stable }
-            - name: DATABASE_URL
-              valueFrom: { secretKeyRef: { name: settlesafe-db, key: DATABASE_URL } }
           ports: [{ containerPort: 8000, name: http }]
           readinessProbe:
             httpGet: { path: /health, port: http }

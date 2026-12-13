@@ -1,0 +1,149 @@
+// SettleSafe main pipeline (PLAN §5). B3 scope: checkout → lint → full test suite → image → migrate →
+// zero-downtime rolling update → promote batch images → record. Secrets: Vault only (withVault). Risk tiers, test selection and the
+// settlement canary (stages 2–4, 9, 10) are added in B5/B6.
+pipeline {
+  agent any
+  options {
+    disableConcurrentBuilds()
+    timestamps()
+    timeout(time: 60, unit: 'MINUTES')
+    buildDiscarder(logRotator(numToKeepStr: '50'))
+  }
+  environment {
+    VENV          = '/opt/settlesafe-ci/venv'
+    IMAGE_REPO    = 'hades504/settlesafe'
+    NS            = 'settlesafe'
+    API_URL       = 'http://127.0.0.1:30080'
+    LOGSTASH_HTTP = 'http://127.0.0.1:8081'
+    ES_URL        = 'http://127.0.0.1:9200'
+    KUBECONFIG    = '/var/lib/jenkins/.kube/config'
+    CI_PG_PORT    = "${55432 + (env.EXECUTOR_NUMBER ?: '0').toInteger()}"
+  }
+  stages {
+    stage('Checkout & metadata') {
+      steps {
+        checkout scm
+        script {
+          env.SHA7   = sh(returnStdout: true, script: 'git rev-parse --short=7 HEAD').trim()
+          env.TAG    = "${env.BUILD_NUMBER}-${env.SHA7}"
+          env.IMAGE  = "${env.IMAGE_REPO}:${env.TAG}"
+          env.BASE   = env.GIT_PREVIOUS_SUCCESSFUL_COMMIT ?: sh(returnStdout: true, script: 'git rev-parse HEAD~1 2>/dev/null || git rev-parse HEAD').trim()
+          env.COMMIT_MSG = sh(returnStdout: true, script: 'git log -1 --pretty=%s').trim()
+          env.COMMIT_EPOCH = sh(returnStdout: true, script: 'git log -1 --pretty=%ct').trim()
+          sh 'git diff --name-only "$BASE" HEAD > changed.txt || true; echo "changed files:"; cat changed.txt'
+          currentBuild.description = "${env.SHA7}: ${env.COMMIT_MSG}"
+        }
+      }
+    }
+    stage('Lint') {
+      steps {
+        sh '"$VENV/bin/pip" install -q -r requirements-dev.txt'
+        sh '"$VENV/bin/ruff" check .'
+      }
+    }
+    stage('Test') {
+      steps {
+        sh '''
+          docker compose -p "ci-$BUILD_NUMBER" -f deploy/docker-compose.ci.yml up -d --wait
+          mkdir -p reports
+        '''
+        script {
+          env.TEST_START = sh(returnStdout: true, script: 'date +%s').trim()
+        }
+        sh '''
+          export TEST_DATABASE_URL="postgresql://postgres:ci@127.0.0.1:$CI_PG_PORT/settlesafe_test"
+          "$VENV/bin/pytest" -n 4 --reruns 1 -q --junitxml=reports/junit.xml
+        '''
+      }
+      post {
+        always {
+          junit allowEmptyResults: true, testResults: 'reports/junit.xml'
+          sh '"$VENV/bin/python" -m ci.scripts.ship_junit reports/junit.xml --build-number "$BUILD_NUMBER" || true'
+          sh 'docker compose -p "ci-$BUILD_NUMBER" -f deploy/docker-compose.ci.yml down -v || true'
+          script {
+            env.TEST_DURATION = sh(returnStdout: true, script: 'echo $(( $(date +%s) - ${TEST_START:-$(date +%s)} ))').trim()
+          }
+        }
+      }
+    }
+    stage('Build & push') {
+      when { expression { env.GIT_BRANCH in ['origin/main', 'main'] } }
+      steps {
+        sh '''
+          docker build --pull -t "$IMAGE" \
+            --build-arg GIT_SHA="$SHA7" --build-arg BUILD_NUMBER="$BUILD_NUMBER" --build-arg IMAGE_TAG="$TAG" .
+        '''
+        // Docker Hub token lives in Vault (secret/ci/dockerhub); Jenkins authenticates with its AppRole.
+        withVault(vaultSecrets: [[path: 'secret/ci/dockerhub', engineVersion: 2, secretValues: [
+            [envVar: 'DH_USER', vaultKey: 'username'], [envVar: 'DH_TOKEN', vaultKey: 'token']]]]) {
+          sh 'echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin'
+          retry(2) { sh 'docker push "$IMAGE"' }
+        }
+      }
+    }
+    stage('Migrate') {
+      when { expression { env.GIT_BRANCH in ['origin/main', 'main'] } }
+      steps {
+        sh '''
+          export BUILD="$BUILD_NUMBER"
+          envsubst '$IMAGE $BUILD' < deploy/k8s/jobs/db-migrate.yaml | kubectl apply -f -
+          kubectl -n "$NS" wait --for=condition=complete "job/db-migrate-$BUILD" --timeout=180s
+          kubectl -n "$NS" logs "job/db-migrate-$BUILD" --tail=5 || true
+        '''
+      }
+    }
+    stage('API rollout') {
+      when { expression { env.GIT_BRANCH in ['origin/main', 'main'] } }
+      steps {
+        sh '''
+          "$VENV/bin/python" -m ci.scripts.zero_downtime_check --url "$API_URL" --until-version "$SHA7" \
+              --timeout 300 --out reports/zero_downtime.json &
+          PROBE=$!
+          kubectl -n "$NS" set image deploy/payments-api api="$IMAGE"
+          kubectl -n "$NS" annotate deploy/payments-api kubernetes.io/change-cause="build $TAG: ${COMMIT_MSG}" --overwrite
+          kubectl -n "$NS" rollout status deploy/payments-api --timeout=300s
+          wait $PROBE
+        '''
+      }
+    }
+    stage('Promote batch images') {
+      when { expression { env.GIT_BRANCH in ['origin/main', 'main'] } }
+      steps {
+        sh '''
+          kubectl -n "$NS" set image cronjob/settlement-stable job="$IMAGE"
+          kubectl -n "$NS" set image cronjob/recon job="$IMAGE"
+          kubectl -n "$NS" set image deploy/txn-generator generator="$IMAGE"
+          kubectl -n "$NS" rollout status deploy/txn-generator --timeout=120s
+        '''
+      }
+    }
+  }
+  post {
+    always {
+      script {
+        def live = null
+        if (currentBuild.currentResult == 'SUCCESS' && env.COMMIT_EPOCH) {
+          live = System.currentTimeMillis().intdiv(1000) - env.COMMIT_EPOCH.toLong()
+        }
+        sh 'mkdir -p reports'
+        writeJSON file: 'reports/build_event.json', json: [
+          build_number: env.BUILD_NUMBER, git_sha: env.SHA7, image: env.IMAGE, result: currentBuild.currentResult,
+          commit_message: env.COMMIT_MSG, selection_mode: 'full', test_duration_s: env.TEST_DURATION,
+          duration_s: currentBuild.duration.intdiv(1000), commit_to_live_s: live,
+        ]
+      }
+      sh '"$VENV/bin/python" -m ci.scripts.post_event ci.build --json reports/build_event.json || true'
+      sh '''
+        if [ -f reports/zero_downtime.json ]; then
+          "$VENV/bin/python" -m ci.scripts.post_event ci.deploy build_number="$BUILD_NUMBER" git_sha="$SHA7" \
+            verdict="$( [ "$(jq -r .errors reports/zero_downtime.json)" = 0 ] && echo pass || echo fail )" \
+            zero_downtime="$(cat reports/zero_downtime.json)" || true
+        fi
+      '''
+      archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true
+    }
+    cleanup {
+      sh 'docker logout >/dev/null 2>&1 || true'
+    }
+  }
+}

@@ -14,7 +14,19 @@ spec:
       activeDeadlineSeconds: 110
       ttlSecondsAfterFinished: 900
       template:
-        metadata: { labels: { app: settlement, track: stable } }
+        metadata:
+          labels: { app: settlement, track: stable }
+          annotations:
+            vault.hashicorp.com/agent-inject: "true"
+            vault.hashicorp.com/role: settlesafe-app
+            vault.hashicorp.com/agent-pre-populate-only: "true"
+            vault.hashicorp.com/agent-requests-cpu: 10m
+            vault.hashicorp.com/agent-limits-cpu: 100m
+            vault.hashicorp.com/agent-requests-mem: 32Mi
+            vault.hashicorp.com/agent-limits-mem: 64Mi
+            vault.hashicorp.com/agent-inject-secret-db: secret/data/settlesafe/db
+            vault.hashicorp.com/agent-inject-template-db: |
+              {{- with secret "secret/data/settlesafe/db" -}}{{ .Data.data.dsn }}{{- end }}
         spec:
           serviceAccountName: settlesafe
           restartPolicy: Never
@@ -29,8 +41,6 @@ spec:
                 - { name: PAYOUT_STATUS, value: released }
                 - name: BUCKETS
                   valueFrom: { configMapKeyRef: { name: settlement-tracks, key: stable_buckets } }
-                - name: DATABASE_URL
-                  valueFrom: { secretKeyRef: { name: settlesafe-db, key: DATABASE_URL } }
               resources:
                 requests: { cpu: 50m, memory: 96Mi }
                 limits: { cpu: "1", memory: 384Mi }
@@ -51,7 +61,19 @@ spec:
       activeDeadlineSeconds: 55
       ttlSecondsAfterFinished: 600
       template:
-        metadata: { labels: { app: recon } }
+        metadata:
+          labels: { app: recon }
+          annotations:
+            vault.hashicorp.com/agent-inject: "true"
+            vault.hashicorp.com/role: settlesafe-app
+            vault.hashicorp.com/agent-pre-populate-only: "true"
+            vault.hashicorp.com/agent-requests-cpu: 10m
+            vault.hashicorp.com/agent-limits-cpu: 100m
+            vault.hashicorp.com/agent-requests-mem: 32Mi
+            vault.hashicorp.com/agent-limits-mem: 64Mi
+            vault.hashicorp.com/agent-inject-secret-db: secret/data/settlesafe/db
+            vault.hashicorp.com/agent-inject-template-db: |
+              {{- with secret "secret/data/settlesafe/db" -}}{{ .Data.data.dsn }}{{- end }}
         spec:
           serviceAccountName: settlesafe
           restartPolicy: Never
@@ -62,8 +84,6 @@ spec:
               envFrom: [{ configMapRef: { name: app-config } }]
               env:
                 - { name: SERVICE_NAME, value: recon }
-                - name: DATABASE_URL
-                  valueFrom: { secretKeyRef: { name: settlesafe-db, key: DATABASE_URL } }
               resources:
                 requests: { cpu: 50m, memory: 96Mi }
                 limits: { cpu: "1", memory: 384Mi }

@@ -1,0 +1,17 @@
+jenkins_home: /var/lib/jenkins
+jenkins_java_opts: "-Djava.awt.headless=true -Xmx1g -Djenkins.install.runSetupWizard=false -Dhudson.model.DirectoryBrowserSupport.CSP="
+plugin_manager_version: "2.13.2"
+ci_venv: /opt/settlesafe-ci/venv
+jenkins_plugins:
+  - git
+  - github
+  - workflow-aggregator
+  - pipeline-stage-view
+  - pipeline-utility-steps
+  - hashicorp-vault-plugin
+  - junit
+  - configuration-as-code
+  - job-dsl
+  - credentials-binding
+  - timestamper
+  - ws-cleanup

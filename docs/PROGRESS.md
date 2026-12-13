@@ -11,8 +11,8 @@
 | CP3 (T+40) | 2026-12-15 11:40 | Unfinished DEPTH merged only if its tests pass and it falls back cleanly; else leave it on its branch |
 | FREEZE (T+46) | 2026-12-15 17:40 | No new features. B7 only |
 
-**Current block:** B6
-**Current status:** Gates B2, 1, 2 and 3 green (Gate 3: 2026-12-14 00:05 IST, far ahead of CP2). B6: Jenkinsfile stages 2–4, 9 live since build #12; Gate 4 sample commits next.
+**Current block:** DEPTH (D1 done; next D2 mutation corpus)
+**Current status:** Gates B2, 1, 2 and 3 green (Gate 3: 2026-12-14 00:05 IST, far ahead of CP2). Gate 4 green 2026-12-14 00:40 IST (T+5 h). D1 done. Next: D2 (mutation corpus, run in the background) with D5/D6 alongside.
 
 ## Facts (fill in as they become known; never put secrets here)
 | Item | Value |
@@ -103,12 +103,21 @@ Found by this run: the baseline compared against history before the *candidate-r
 - [x] ApacheJIT `dataset/apachejit_total.csv` (106,674 commits, columns as planned) → `ml/risk/train.py` → `risk_lr_v1.joblib` + metrics + `docs/figures/risk_effort_curve.png`. Time split 80/20: **LR AUC 0.801**, Brier 0.135, 52% of buggy commits caught at 20% effort; HGB AUC 0.812 (within 0.03 → LR deployed)
 - [x] `ml/features/change.py`, `ml/risk/score.py`, `guardrails.py` + tests (corrupt/missing model or features → tier high, `fallback: true`)
 - [x] `ci/select_tests.py` (+ `ml/features/importgraph.py`) + tests; history = last full-run JUnit kept in `/var/lib/jenkins/settlesafe-history`
-- [ ] Jenkinsfile stages 2–4, 9 + the tier matrix; dashboard 3
+- [x] Jenkinsfile stages 2–4, 9 + the tier matrix (live since build #12); dashboard 3 "SettleSafe 3 · CI & deployments" (risk per build, tiers, tests X/Y, test seconds by mode, builds and deployments tables, commit-to-live, failed tests)
 
-**Gate 4:** builds show score, tier, reasons and tests X/Y; low/medium/high sample commits take their paths; corrupt model → fallback high, still ships → [ ]
+**Gate 4:** builds show score, tier, reasons and tests X/Y; low/medium/high sample commits take their paths; corrupt model → fallback high, still ships → [x] **GREEN 2026-12-14 00:40 IST** (one human step left for the demo, see below)
+
+| Build | Change | Risk → tier | Tests | Approval | Settlement canary | Result |
+|---|---|---|---|---|---|---|
+| #14 | docs only | 0.19 → **low** | heuristic 169/204 (30% budget) | — | skipped (no batch code) | shipped, rolling, 0 errors |
+| #19 | money-path file (`app/gate/baseline.py`) | 0.05, guardrail → **medium** | heuristic 193/204 (60% budget; 52 impacted + 39 safety) | — | 1 window, PASS | shipped, 0 errors |
+| #17 | `ci/Jenkinsfile` | 0.09, guardrail → **medium** | full 204/204 (shared code) | — | skipped | shipped |
+| #18 | drill: `RISK_MODEL` → corrupt file on the Jenkins host | model error → **high** (`fallback: true`) | full 204/204 | `input` shown with the reasons; nobody approved in 15 min → "not approved: not deploying" | (2 windows after approval) | stopped, fail-closed |
+
+Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests that load the committed model, as it should be. Hence the `RISK_MODEL` build parameter, which simulates a broken model artifact on the CI host. The approval itself is a human's: Claude did not approve #18. **For the demo:** Jenkins → settlesafe-main → Build with Parameters → `RISK_MODEL=/var/lib/jenkins/settlesafe-history/corrupt-model.joblib` → approve the prompt → full suite + 2 canary windows → ships.
 
 ## DEPTH (only after Gate 4; order: D1 → D2 + D3 → D5 → D6 → D4 → D7)
-- [ ] **D1** API canary (§4.13)
+- [x] **D1** API canary (§4.13): `deploy/k8s/jobs/api-canary.yaml` + `ci/scripts/api_canary_check.py` (split by `track`; ≥ 30 requests with one 60 s extension; 5xx ≤ stable + 1 pp; p95 ≤ 1.5× + 50 ms; ES errors fail closed). Build #20 (medium): canary 244 requests, p95 0.7 ms vs stable 1,779 / 5.8 ms → PASS → rolling → canary deleted; 974 probes / 0 errors across the whole lifecycle. 0.3 h
 - [ ] **D2** mutation corpus (§4.10); start the background run, then do D5/D6 while it runs
 - [ ] **D5** Vault standalone + unseal + dynamic DB creds
 - [ ] **D6** faults `dup-on-retry`, `open-window`
@@ -136,10 +145,12 @@ Found by this run: the baseline compared against history before the *candidate-r
 | 2026-12-13 23:45 | B4 | Vault (dev, KV, policies, k8s auth, injector, AppRole/withVault), Secret removal, HPA spike, dashboards 1–2, idempotency | 0.7 h |
 | 2026-12-14 00:05 | B5 | Canary templates + script, stage 10, 3 faults, fault_experiment.sh, Gate 3 | 0.8 h |
 | 2026-12-14 00:15 | B6 | ApacheJIT model, change features, scorer + guardrails, test selection, Jenkinsfile stages 2–4/9, dashboard 3 | 0.6 h |
+| 2026-12-14 00:40 | B6/D1 | Gate 4 sample builds (#14 low, #17/#19 medium, #18 high drill); API canary (#20) | 0.4 h |
 
 ## Deviations from PLAN
 | When | What | Why |
 |---|---|---|
+| 2026-12-14 | API canary pods share the stable Deployment's selector (`app=payments-api`) and are told apart by `track=canary` | The stable Deployment's selector is `{app}` only and selectors are immutable; recreating it would cost downtime. Ownership is by ownerReferences, so it works; the HPA averages the canary pod's CPU in too (harmless). |
 | 2026-12-13 | VM is D4as_v4 in India South Central (not D4as_v5 in Central India) | Student subscription allows only uaenorth, indiasouthcentral, koreacentral, malaysiawest, eastasia; DSv5/DASv5 quota is 0. Same 4 vCPU / 16 GB, so no plan impact. |
 | 2026-12-13 | No Azure auto-shutdown | Not supported in India South Central. The user decided to keep the VM running 24/7 until the demo (≈ ₹1,100 total), so no self-deallocate cron. This also lets the mutation corpus (D2) run overnight. |
 | 2026-12-13 | Fault design refined (PLAN §4.7): **rounding-drift** = MDR charged per transaction (`sum(fee_for(a))`) instead of per window, integer-only | A safety test forbids float literals in money paths, so the float version would be caught by tests. The per-txn version passes all fixtures (amounts are multiples of 200) and is caught by recon net + shadow. |

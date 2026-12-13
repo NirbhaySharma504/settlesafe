@@ -1,0 +1,14 @@
+# Provision the whole SettleSafe platform on one VM:
+#   ansible-playbook site.yml                 # everything (idempotent)
+#   ansible-playbook site.yml --tags elk      # one role
+- name: SettleSafe platform
+  hosts: vm
+  become: true
+  vars_files:
+    - secrets.yml
+  roles:
+    - { role: common, tags: [common] }
+    - { role: docker, tags: [docker] }
+    - { role: k3s, tags: [k3s] }
+    - { role: elk, tags: [elk] }
+    - { role: app_deploy, tags: [app_deploy] }

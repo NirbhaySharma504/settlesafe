@@ -1,0 +1,4 @@
+# Image to deploy. Empty = keep what is running; if nothing runs yet, build and push a bootstrap image.
+app_image: ""
+k8s_base_dir: "{{ repo_dir }}/deploy/k8s/base"
+app_db_user: settlesafe_app

@@ -1,0 +1,49 @@
+- name: Install k3s (traefik off; we use NodePorts behind SSH tunnels)
+  ansible.builtin.shell: "set -o pipefail && curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC='{{ k3s_exec }}' sh -"
+  args:
+    creates: /usr/local/bin/k3s
+    executable: /bin/bash
+
+- name: k3s running
+  ansible.builtin.service:
+    name: k3s
+    state: started
+    enabled: true
+
+- name: Wait for the node to be Ready
+  ansible.builtin.command: kubectl wait --for=condition=Ready node --all --timeout=180s
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  changed_when: false
+
+- name: Install helm
+  ansible.builtin.shell: "set -o pipefail && curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash"
+  args:
+    creates: /usr/local/bin/helm
+    executable: /bin/bash
+
+- name: kubeconfig for the admin user
+  block:
+    - name: ~/.kube
+      ansible.builtin.file:
+        path: "/home/{{ admin_user }}/.kube"
+        state: directory
+        owner: "{{ admin_user }}"
+        mode: "0700"
+    - name: Copy kubeconfig
+      ansible.builtin.copy:
+        src: "{{ kubeconfig }}"
+        dest: "/home/{{ admin_user }}/.kube/config"
+        remote_src: true
+        owner: "{{ admin_user }}"
+        mode: "0600"
+
+- name: kubectl completion and KUBECONFIG for interactive shells
+  ansible.builtin.copy:
+    dest: /etc/profile.d/settlesafe.sh
+    mode: "0644"
+    content: |
+      export KUBECONFIG=$HOME/.kube/config
+      alias k=kubectl
+      source <(kubectl completion bash) 2>/dev/null
+      complete -o default -F __start_kubectl k 2>/dev/null

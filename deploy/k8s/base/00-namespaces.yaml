@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata: { name: settlesafe, labels: { app.kubernetes.io/part-of: settlesafe } }
+---
+apiVersion: v1
+kind: Namespace
+metadata: { name: observability, labels: { app.kubernetes.io/part-of: settlesafe } }

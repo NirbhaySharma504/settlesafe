@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-api
+  namespace: settlesafe
+  labels: { app: payments-api }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  selector: { matchLabels: { app: payments-api } }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }   # zero-downtime "live patching"
+  template:
+    metadata: { labels: { app: payments-api, track: stable } }
+    spec:
+      serviceAccountName: settlesafe
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: api
+          image: ${IMAGE}
+          envFrom: [{ configMapRef: { name: app-config } }]
+          env:
+            - { name: SERVICE_NAME, value: payments-api }
+            - { name: TRACK, value: stable }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: settlesafe-db, key: DATABASE_URL } }
+          ports: [{ containerPort: 8000, name: http }]
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 3
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /version, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          lifecycle:
+            preStop: { exec: { command: ["sleep", "5"] } }   # let endpoints drain before SIGTERM
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: payments-api, namespace: settlesafe, labels: { app: payments-api } }
+spec:
+  type: NodePort
+  selector: { app: payments-api }
+  ports: [{ name: http, port: 8000, targetPort: http, nodePort: 30080 }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: payments-api, namespace: settlesafe }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: payments-api }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+  behavior:
+    scaleUp: { stabilizationWindowSeconds: 0 }
+    scaleDown: { stabilizationWindowSeconds: 60 }

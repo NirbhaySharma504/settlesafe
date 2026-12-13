@@ -1,0 +1,56 @@
+# ELK for SettleSafe (single node, security off, reachable only via SSH tunnel).
+#   ELK_VERSION=8.15.3 PIPELINE_DIR=/opt/settlesafe/observability/logstash/pipeline \
+#     docker compose -p elk -f deploy/elk/docker-compose.yml up -d
+name: elk
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELK_VERSION:-8.15.3}
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.enrollment.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+      - cluster.routing.allocation.disk.threshold_enabled=false
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65536, hard: 65536 }
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    ports:
+      - "127.0.0.1:9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:${ELK_VERSION:-8.15.3}
+    environment:
+      - LS_JAVA_OPTS=-Xms512m -Xmx512m
+      - xpack.monitoring.enabled=false
+      - PIPELINE_WORKERS=2
+    volumes:
+      - ${PIPELINE_DIR:-../../observability/logstash/pipeline}:/usr/share/logstash/pipeline:ro
+    ports:
+      - "5044:5044"            # beats (Filebeat in k3s); not open in the Azure NSG
+      - "127.0.0.1:8081:8081"  # HTTP JSON events from Jenkins
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+    restart: unless-stopped
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:${ELK_VERSION:-8.15.3}
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - SERVER_PUBLICBASEURL=http://localhost:5601
+      - TELEMETRY_OPTIN=false
+    ports:
+      - "127.0.0.1:5601:5601"
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  esdata:

@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: app-config, namespace: settlesafe }
+data:
+  WINDOW_MINUTES: "2"
+  LOOKBACK_MINUTES: "60"
+  PAGE_SIZE: "200"
+  # Operators read logs in IST. POSIX form needs no tzdata. Application data is always UTC.
+  TZ: "IST-5:30"
+---
+# The settlement canary flips stable_buckets to "1-9" while bucket 0 runs the candidate.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: settlement-tracks, namespace: settlesafe }
+data:
+  stable_buckets: "0-9"

@@ -1,0 +1,22 @@
+# Whole app stack without Kubernetes (handy on any Docker host):
+#   docker compose -f deploy/docker-compose.yml up --build
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_PASSWORD: local, POSTGRES_DB: settlesafe }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 2s, retries: 30 }
+  migrate:
+    build: ..
+    command: ["python", "-m", "app.common.migrate"]
+    environment: { DATABASE_URL: "postgresql://postgres:local@postgres:5432/settlesafe" }
+    depends_on: { postgres: { condition: service_healthy } }
+  api:
+    build: ..
+    environment: { DATABASE_URL: "postgresql://postgres:local@postgres:5432/settlesafe", SERVICE_NAME: payments-api }
+    ports: ["8000:8000"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  generator:
+    build: ..
+    command: ["python", "-m", "app.txn_generator.main"]
+    environment: { API_URL: "http://api:8000", SERVICE_NAME: txn-generator }
+    depends_on: [api]

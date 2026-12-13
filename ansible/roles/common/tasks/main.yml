@@ -1,0 +1,57 @@
+- name: Base packages
+  ansible.builtin.apt:
+    name: [git, make, jq, curl, unzip, ca-certificates, gnupg, gettext-base, postgresql-client,
+           python3-venv, python3-pip, python3.12-venv, acl]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Timezone (logs read in IST; all app data is UTC)
+  community.general.timezone:
+    name: "{{ timezone }}"
+
+- name: Elasticsearch needs a larger mmap count
+  ansible.posix.sysctl:
+    name: vm.max_map_count
+    value: "262144"
+    sysctl_set: true
+    state: present
+
+- name: Swap file
+  ansible.builtin.command: "fallocate -l {{ swap_size_mb }}M /swapfile"
+  args:
+    creates: /swapfile
+  register: swapfile
+
+- name: Format and enable swap
+  when: swapfile is changed
+  ansible.builtin.shell: chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+
+- name: Swap survives reboots
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    line: "/swapfile none swap sw 0 0"
+
+- name: Prefer RAM over swap
+  ansible.posix.sysctl:
+    name: vm.swappiness
+    value: "10"
+    state: present
+
+- name: Data and repo directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ admin_user }}"
+    group: "{{ admin_user }}"
+    mode: "0755"
+  loop: ["{{ data_dir }}", "{{ repo_dir }}"]
+
+- name: Project checkout (public repo)
+  become: false
+  ansible.builtin.git:
+    repo: "{{ github_repo_url }}"
+    dest: "{{ repo_dir }}"
+    version: "{{ repo_version }}"
+    force: true
+  become_user: "{{ admin_user }}"

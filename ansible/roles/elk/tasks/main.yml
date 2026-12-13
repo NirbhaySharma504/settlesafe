@@ -1,0 +1,49 @@
+- name: ELK stack up (Elasticsearch, Logstash, Kibana {{ elk_version }})
+  ansible.builtin.command:
+    cmd: docker compose -p elk -f {{ repo_dir }}/deploy/elk/docker-compose.yml up -d --remove-orphans
+  environment:
+    ELK_VERSION: "{{ elk_version }}"
+    PIPELINE_DIR: "{{ repo_dir }}/observability/logstash/pipeline"
+  register: elk_up
+  changed_when: "'Started' in elk_up.stderr or 'Created' in elk_up.stderr or 'Recreated' in elk_up.stderr"
+
+- name: Wait for Elasticsearch
+  ansible.builtin.uri:
+    url: "{{ es_url }}/_cluster/health?wait_for_status=yellow&timeout=5s"
+  register: es_health
+  until: es_health.status == 200
+  retries: 40
+  delay: 5
+
+- name: Index template for SettleSafe indices
+  ansible.builtin.uri:
+    url: "{{ es_url }}/_index_template/settlesafe"
+    method: PUT
+    body: "{{ lookup('ansible.builtin.file', playbook_dir + '/../observability/elasticsearch/templates/settlesafe.json') }}"
+    body_format: json
+  changed_when: false
+
+- name: Wait for Kibana
+  ansible.builtin.uri:
+    url: "{{ kibana_url }}/api/status"
+  register: kb
+  until: kb.status == 200 and (kb.json.status.overall.level | default('')) == 'available'
+  retries: 60
+  delay: 5
+
+- name: Existing Kibana data views
+  ansible.builtin.uri:
+    url: "{{ kibana_url }}/api/data_views"
+  register: dv
+
+- name: Kibana data views (one per index family)
+  ansible.builtin.uri:
+    url: "{{ kibana_url }}/api/data_views/data_view"
+    method: POST
+    headers: { kbn-xsrf: "true" }
+    body_format: json
+    body:
+      data_view: { title: "{{ item }}-*", name: "{{ item }}", timeFieldName: "@timestamp", id: "{{ item }}" }
+  loop: [app-logs, settlement-results, recon-results, deploy-gate, ci-builds, ci-tests, deployments, ml]
+  when: item not in (dv.json.data_view | map(attribute='id') | list)
+  changed_when: true

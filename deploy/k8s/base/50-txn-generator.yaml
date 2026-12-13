@@ -1,0 +1,23 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: txn-generator, namespace: settlesafe, labels: { app: txn-generator } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: txn-generator } }
+  template:
+    metadata: { labels: { app: txn-generator } }
+    spec:
+      serviceAccountName: settlesafe
+      containers:
+        - name: generator
+          image: ${IMAGE}
+          command: ["python", "-m", "app.txn_generator.main"]
+          envFrom: [{ configMapRef: { name: app-config } }]
+          env:
+            - { name: SERVICE_NAME, value: txn-generator }
+            - { name: API_URL, value: "http://payments-api:8000" }
+            - { name: RATE, value: "20" }
+            - { name: CONCURRENCY, value: "20" }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }

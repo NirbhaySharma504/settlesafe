@@ -1,0 +1,14 @@
+# Non-secret settings for the single SettleSafe VM. Secrets live in secrets.yml (gitignored).
+admin_user: azureuser
+repo_dir: /opt/settlesafe
+repo_version: main
+data_dir: /opt/settlesafe-data
+kubeconfig: /etc/rancher/k3s/k3s.yaml
+k3s_exec: "--disable traefik --write-kubeconfig-mode 644"
+elk_version: "8.15.3"
+es_url: http://127.0.0.1:9200
+kibana_url: http://127.0.0.1:5601
+image_repo: "{{ dockerhub_user }}/settlesafe"
+app_namespace: settlesafe
+timezone: Asia/Kolkata
+swap_size_mb: 4096

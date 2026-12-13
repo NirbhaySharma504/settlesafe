@@ -1,0 +1,114 @@
+- name: Current payments-api image (if deployed)
+  ansible.builtin.command: >-
+    kubectl -n {{ app_namespace }} get deploy payments-api
+    -o jsonpath={.spec.template.spec.containers[0].image}
+  environment: { KUBECONFIG: "{{ kubeconfig }}" }
+  register: running_image
+  failed_when: false
+  changed_when: false
+
+- name: Repo revision for the bootstrap image
+  ansible.builtin.command: git -C {{ repo_dir }} rev-parse --short=7 HEAD
+  register: repo_sha
+  changed_when: false
+
+- name: Choose image
+  ansible.builtin.set_fact:
+    deploy_image: >-
+      {{ app_image if app_image else
+         (running_image.stdout if running_image.rc == 0 and running_image.stdout else
+          image_repo ~ ':0-' ~ repo_sha.stdout) }}
+
+- name: Bootstrap image (only when nothing is deployed yet)
+  when: deploy_image == image_repo ~ ':0-' ~ repo_sha.stdout
+  block:
+    - name: Docker Hub login
+      ansible.builtin.shell: echo "$TOKEN" | docker login -u "{{ dockerhub_user }}" --password-stdin
+      environment: { TOKEN: "{{ dockerhub_token }}" }
+      no_log: true
+      changed_when: false
+    - name: Build bootstrap image
+      ansible.builtin.command: >-
+        docker build -t {{ deploy_image }}
+        --build-arg GIT_SHA={{ repo_sha.stdout }} --build-arg BUILD_NUMBER=0
+        --build-arg IMAGE_TAG=0-{{ repo_sha.stdout }} {{ repo_dir }}
+      changed_when: true
+    - name: Push bootstrap image
+      ansible.builtin.command: docker push {{ deploy_image }}
+      retries: 2
+      delay: 5
+      register: push
+      until: push.rc == 0
+      changed_when: true
+
+- name: Namespaces, service accounts, config
+  ansible.builtin.command: kubectl apply -f {{ k8s_base_dir }}/00-namespaces.yaml -f {{ k8s_base_dir }}/10-serviceaccounts.yaml -f {{ k8s_base_dir }}/20-configmaps.yaml
+  environment: { KUBECONFIG: "{{ kubeconfig }}" }
+  register: base_apply
+  changed_when: "'configured' in base_apply.stdout or 'created' in base_apply.stdout"
+
+- name: Database Secret (temporary; Vault replaces it in B4)
+  when: not (vault_managed_db | default(false))
+  block:
+    - name: Render Secret
+      ansible.builtin.template:
+        src: db-secret.yaml.j2
+        dest: /root/.settlesafe-db-secret.yaml
+        mode: "0600"
+      no_log: true
+    - name: Apply Secret
+      ansible.builtin.command: kubectl apply -f /root/.settlesafe-db-secret.yaml
+      environment: { KUBECONFIG: "{{ kubeconfig }}" }
+      register: secret_apply
+      changed_when: "'configured' in secret_apply.stdout or 'created' in secret_apply.stdout"
+
+- name: PostgreSQL
+  ansible.builtin.command: kubectl apply -f {{ k8s_base_dir }}/30-postgres.yaml
+  environment: { KUBECONFIG: "{{ kubeconfig }}" }
+  register: pg_apply
+  changed_when: "'configured' in pg_apply.stdout or 'created' in pg_apply.stdout"
+
+- name: Wait for PostgreSQL
+  ansible.builtin.command: kubectl -n {{ app_namespace }} rollout status statefulset/postgres --timeout=180s
+  environment: { KUBECONFIG: "{{ kubeconfig }}" }
+  changed_when: false
+
+- name: Migration job
+  ansible.builtin.shell: |
+    set -euo pipefail
+    export IMAGE='{{ deploy_image }}' BUILD="ansible-$(date +%s)"
+    envsubst '$IMAGE $BUILD' < {{ repo_dir }}/deploy/k8s/jobs/db-migrate.yaml | kubectl apply -f -
+    kubectl -n {{ app_namespace }} wait --for=condition=complete "job/db-migrate-$BUILD" --timeout=180s
+  args: { executable: /bin/bash }
+  environment: { KUBECONFIG: "{{ kubeconfig }}" }
+  changed_when: false
+
+- name: App workloads (api + HPA, generator, cronjobs)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    export IMAGE='{{ deploy_image }}'
+    for f in 40-payments-api.yaml 50-txn-generator.yaml 60-cronjobs.yaml; do
+      envsubst '$IMAGE' < {{ k8s_base_dir }}/$f | kubectl apply -f -
+    done
+  args: { executable: /bin/bash }
+  environment: { KUBECONFIG: "{{ kubeconfig }}" }
+  register: app_apply
+  changed_when: "'configured' in app_apply.stdout or 'created' in app_apply.stdout"
+
+- name: Wait for rollouts
+  ansible.builtin.command: kubectl -n {{ app_namespace }} rollout status deploy/{{ item }} --timeout=180s
+  environment: { KUBECONFIG: "{{ kubeconfig }}" }
+  loop: [payments-api, txn-generator]
+  changed_when: false
+
+- name: Smoke test through the NodePort
+  ansible.builtin.uri:
+    url: http://127.0.0.1:30080/version
+  register: version
+  until: version.status == 200
+  retries: 10
+  delay: 3
+
+- name: Deployed version
+  ansible.builtin.debug:
+    msg: "{{ version.json }}"

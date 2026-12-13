@@ -52,7 +52,27 @@ if [ -z "$JUDGE" ]; then
 fi
 log "candidate=$CANDIDATE judge=$JUDGE runs=$RUNS"
 
-trap 'set_stable_buckets 0-9' EXIT
+# Only one canary may own bucket 0 at a time (pipeline builds and fault experiments share it).
+LOCK=settlement-canary-lock
+acquire_lock() {
+  local deadline=$(( $(date +%s) + ${LOCK_WAIT_S:-1200} )) created age
+  until kubectl -n "$NS" create configmap "$LOCK" --from-literal=owner="$BUILD" >/dev/null 2>&1; do
+    created=$(kubectl -n "$NS" get configmap "$LOCK" -o jsonpath='{.metadata.creationTimestamp}' 2>/dev/null)
+    if [ -n "$created" ]; then
+      age=$(( $(date +%s) - $(date -d "$created" +%s) ))
+      if [ "$age" -gt 900 ]; then log "breaking stale lock (${age}s old)"; kubectl -n "$NS" delete configmap "$LOCK" >/dev/null 2>&1; continue; fi
+    fi
+    [ "$(date +%s)" -ge "$deadline" ] && { log "could not get $LOCK"; return 1; }
+    log "waiting for $LOCK (held by $(kubectl -n "$NS" get configmap "$LOCK" -o jsonpath='{.data.owner}' 2>/dev/null))"; sleep 10
+  done
+}
+release_lock() {
+  [ "$(kubectl -n "$NS" get configmap "$LOCK" -o jsonpath='{.data.owner}' 2>/dev/null)" = "$BUILD" ] \
+    && kubectl -n "$NS" delete configmap "$LOCK" >/dev/null 2>&1
+  return 0
+}
+acquire_lock || { echo '{"verdict":"fail","reason":"canary lock timeout","runs":0,"results":[]}' > "$REPORT"; exit 1; }
+trap 'set_stable_buckets 0-9; release_lock' EXIT
 RESULTS='[]'; FINAL=0; FINAL_VERDICT=pass
 export IMAGE NAME SCOPE_END RUN_ID BATCH_ID SHADOW_RUN_ID CANDIDATE_SHA ALLOW_DIFF RESOLVE='' BUILD
 

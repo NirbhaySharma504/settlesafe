@@ -39,6 +39,13 @@ def test_params_defaults_and_validation():
         SettlementParams(buckets=[0], scope_end=T, page_size=0)
 
 
+@pytest.mark.safety
+def test_shadow_track_is_dry_run_only():
+    assert SettlementParams(buckets=[0], scope_end=T, track="shadow", dry_run=True).batch_id is None
+    with pytest.raises(ValueError):
+        SettlementParams(buckets=[0], scope_end=T, track="shadow")
+
+
 def test_group_rows_across_pages():
     def row(m, a, s):
         return {"txn_id": f"{m}-{s}", "merchant_id": m, "amount_paise": a, "created_at": T + timedelta(seconds=s)}

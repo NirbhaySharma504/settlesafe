@@ -1,0 +1,46 @@
+# Layered gate, run by the JUDGE image. Exit 0 pass (release) / 1 fail (void) / 3 needs approval (hold).
+# envsubst: NAME IMAGE BATCH_ID SHADOW_RUN_ID CANDIDATE_SHA ALLOW_DIFF RESOLVE BUILD
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ${NAME}
+  namespace: settlesafe
+  labels: { app: canary-gate, build: "${BUILD}" }
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: { app: canary-gate }
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: settlesafe-app
+        vault.hashicorp.com/agent-pre-populate-only: "true"
+        vault.hashicorp.com/agent-requests-cpu: 10m
+        vault.hashicorp.com/agent-limits-cpu: 100m
+        vault.hashicorp.com/agent-requests-mem: 32Mi
+        vault.hashicorp.com/agent-limits-mem: 64Mi
+        vault.hashicorp.com/agent-inject-secret-db: secret/data/settlesafe/db
+        vault.hashicorp.com/agent-inject-template-db: |
+          {{- with secret "secret/data/settlesafe/db" -}}{{ .Data.data.dsn }}{{- end }}
+    spec:
+      serviceAccountName: settlesafe
+      restartPolicy: Never
+      containers:
+        - name: job
+          image: ${IMAGE}
+          command: ["python", "-m", "app.gate.main"]
+          envFrom: [{ configMapRef: { name: app-config } }]
+          env:
+            - { name: SERVICE_NAME, value: gate }
+            - { name: BATCH_ID, value: "${BATCH_ID}" }
+            - { name: SHADOW_RUN_ID, value: "${SHADOW_RUN_ID}" }
+            - { name: CANDIDATE_SHA, value: "${CANDIDATE_SHA}" }
+            - { name: ALLOW_DIFF, value: "${ALLOW_DIFF}" }
+            - { name: RESOLVE, value: "${RESOLVE}" }
+            - { name: BUILD_NUMBER, value: "${BUILD}" }
+            - { name: GATE_RECON_TIMEOUT, value: "120" }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: "1", memory: 384Mi }

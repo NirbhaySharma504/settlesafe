@@ -75,7 +75,10 @@ class SettlementParams:
     build_number: str = "0"
 
     def __post_init__(self) -> None:
-        if self.track not in VALID_TRACKS:
+        if self.track == "shadow":
+            if not self.dry_run:  # a shadow run must never write payouts
+                raise ValueError("track 'shadow' requires a dry run")
+        elif self.track not in VALID_TRACKS:
             raise ValueError(f"unknown track {self.track!r}")
         if self.payout_status not in VALID_PAYOUT_STATUSES:
             raise ValueError(f"unknown payout status {self.payout_status!r}")

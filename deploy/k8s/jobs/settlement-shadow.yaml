@@ -1,0 +1,44 @@
+# Shadow dry run by the JUDGE (stable) image: what stable would pay for bucket 0 in this scope.
+# envsubst: NAME IMAGE SCOPE_END RUN_ID BUILD
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ${NAME}
+  namespace: settlesafe
+  labels: { app: settlement, track: shadow, build: "${BUILD}" }
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: { app: settlement, track: shadow }
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: settlesafe-app
+        vault.hashicorp.com/agent-pre-populate-only: "true"
+        vault.hashicorp.com/agent-requests-cpu: 10m
+        vault.hashicorp.com/agent-limits-cpu: 100m
+        vault.hashicorp.com/agent-requests-mem: 32Mi
+        vault.hashicorp.com/agent-limits-mem: 64Mi
+        vault.hashicorp.com/agent-inject-secret-db: secret/data/settlesafe/db
+        vault.hashicorp.com/agent-inject-template-db: |
+          {{- with secret "secret/data/settlesafe/db" -}}{{ .Data.data.dsn }}{{- end }}
+    spec:
+      serviceAccountName: settlesafe
+      restartPolicy: Never
+      containers:
+        - name: job
+          image: ${IMAGE}
+          command: ["python", "-m", "app.settlement_job.main"]
+          envFrom: [{ configMapRef: { name: app-config } }]
+          env:
+            - { name: SERVICE_NAME, value: settlement }
+            - { name: BUCKETS, value: "0" }
+            - { name: SCOPE_END, value: "${SCOPE_END}" }
+            - { name: TRACK, value: shadow }
+            - { name: DRY_RUN, value: "1" }
+            - { name: RUN_ID, value: "${RUN_ID}" }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: "1", memory: 384Mi }

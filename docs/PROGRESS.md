@@ -154,7 +154,7 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
   `hades504/settlesafe-ml` → set image/env → `ml.train`), `settlesafe-nightly` (full suite, misses vs the last main
   plan, `ci.nightly`), `settlesafe-mutation`. Gate: `ml.train` holds **settlesafe-ml #2 testsel_v3 PROMOTED** (APFD
   0.9470 vs 0.9238, +0.023; ml-service now `hades504/settlesafe-ml:risk_lr_v1-testsel_v3`) and **#3 testsel_v4 refused**
-  (FORCE_REFUSE_DRILL, 25% sample: APFD 0.9463, −0.0007 below the +0.01 bar). Nightly not yet run (cron H 1 * * *).
+  (FORCE_REFUSE_DRILL, 25% sample: APFD 0.9463, −0.0007 below the +0.01 bar). settlesafe-nightly #1 (manual, 02:08 IST): 249 tests, 0 failing, 0 misses (last main plan was full).
 - [x] **D7** E6, E7
   - **E6** (testsel_v3 eval, 439 candidates, 109,311 (change, test) rows, GroupKFold(5) by mutated file, 185 changes
     with failing tests): APFD LR 0.947 / import-graph heuristic 0.939 / random 0.782 / HGB 0.759; failing change caught
@@ -165,7 +165,10 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
     these too), bucket 0 re-settled by stable. Results in `/opt/settlesafe/reports/fault_experiment.jsonl` on the VM.
 
 ## B7 Evaluate + report + record (5 h, reserved)
-- [ ] E1–E5 (+ E6/E7 if landed) → `docs/results.md`
+- [~] E1–E5 (+ E6/E7 if landed) → `docs/results.md`
+  - E1 running on the VM since ~02:10 IST: `/opt/settlesafe-data/run-e1.sh` (3 × 5 faults, TAG e1f; then 8 clean, TAG
+    e1c) → `/opt/settlesafe/reports/fault_experiment.jsonl`, log `reports/e1-run.out` (ends with E1-DONE, ~70 min).
+  - Collector: `python -m ci.scripts.collect_results` (run in /opt/settlesafe on the VM) → docs/results/e1/e3/e5 json.
 - [ ] `docs/report.md`, `runbook.md`, `demo-script.md`; course form text (PLAN §10, only claims that landed)
 - [ ] Record the full demo + per-scene clips
 - [ ] Rehearse ×2 over Meet

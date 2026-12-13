@@ -19,27 +19,28 @@
 |---|---|
 | GitHub repo URL | _TBD_ |
 | Docker Hub user | _TBD_ |
-| VM public IP | _TBD_ |
-| VM private IP | _TBD_ |
-| VM size actually used | _TBD (target Standard_D4as_v5)_ |
+| VM public IP | 172.198.49.227 |
+| VM private IP | 172.16.0.4 (subnet 172.16.0.0/24; no overlap with k3s 10.42/10.43 or docker 172.17) |
+| VM size actually used | Standard_D4as_v4 (4 vCPU, 16 GB, AMD x64), region India South Central, $0.182/hr |
 | Jenkins URL | http://<VM IP>:8080 |
 
 ---
 
 ## B0 Setup (2 h)
 **User (manual):**
-- [ ] Azure: create VM **Standard_D4as_v5**, Ubuntu 24.04, 64 GB Standard SSD, static public IP, SSH key auth, user `azureuser` (PLAN §1, §6.2)
+- [x] Azure: create VM **Standard_D4as_v5**, Ubuntu 24.04, 64 GB Standard SSD, static public IP, SSH key auth, user `azureuser` (PLAN §1, §6.2)
 - [ ] Azure: network rules: inbound only 22 and 8080
-- [ ] Azure: auto-shutdown 03:00 IST; budget alerts at $30 / $60
+- [ ] Azure: budget alerts at $30 / $60 (auto-shutdown not supported in this region; see Deviations)
 - [ ] Mac: `brew install python@3.12 ansible` (gh, git and postgres already present)
-- [ ] Mac: add the `Host ss` block to `~/.ssh/config` (PLAN §6.3) and check that `ssh ss` works
+- [x] Mac: add the `Host ss` block to `~/.ssh/config` (PLAN §6.3) and check that `ssh ss` works
 - [ ] GitHub: create a **public** repo `settlesafe`; add the teammate as collaborator
 - [ ] Docker Hub: create the public repo `settlesafe` + an access token (Read/Write). Keep the token for `ansible/secrets.yml`; never in git
 
 **Claude:**
 - [x] Repo scaffold, `CLAUDE.md`, `docs/PLAN.md`, `docs/PROGRESS.md`, Makefile, pyproject, requirements, .gitignore, git init
 - [ ] Add the GitHub remote + first push (after the user creates the repo)
-- [ ] `ansible/inventory.ini` with the VM IP; `ansible/secrets.yml` from the example (locally, gitignored)
+- [x] `ansible/inventory.ini` with the VM IP
+- [ ] `ansible/secrets.yml` from the example (locally, gitignored)
 
 **Gate 0:** repo pushed; `ssh ss` works → [ ]
 
@@ -56,6 +57,7 @@
 
 ## B2 Platform base (4 h): PLAN §6.1, §1
 - [ ] Ansible roles `common`, `docker`, `k3s`, `elk` + `site.yml`
+- [ ] Self-deallocate at 06:00 IST: system-assigned managed identity on the VM (portal) + Virtual Machine Contributor on itself; `azure-cli` + cron in the `common` role (tag `autostop`; disable on the mutation-run night)
 - [ ] Logstash pipeline, ES index templates
 - [ ] Dockerfile, `docker-compose.yml` (local stack), `docker-compose.ci.yml` (CI Postgres)
 - [ ] `deploy/k8s/base` (temporary plain DB Secret)
@@ -123,6 +125,8 @@
 ## Deviations from PLAN
 | When | What | Why |
 |---|---|---|
+| 2026-12-13 | VM is D4as_v4 in India South Central (not D4as_v5 in Central India) | Student subscription allows only uaenorth, indiasouthcentral, koreacentral, malaysiawest, eastasia; DSv5/DASv5 quota is 0. Same 4 vCPU / 16 GB, so no plan impact. |
+| 2026-12-13 | No Azure auto-shutdown | Not supported in India South Central. B2 `common` role: enable the VM's managed identity + a cron `az vm deallocate` at 06:00 IST (task added to B2). Until then, stop the VM manually from the portal (Stopped (deallocated)). |
 | 2026-12-13 | Local Mac Postgres is 18 (Homebrew), not 16 | Already installed; only used for local tests. CI and k3s use PG 16 as planned. |
 
 ## Blockers / notes

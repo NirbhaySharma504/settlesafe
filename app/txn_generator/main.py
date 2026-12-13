@@ -100,7 +100,10 @@ async def run(rate: float, concurrency: int, api_url: str, duration: float = 0.0
     sem = asyncio.Semaphore(concurrency)
     interval = 1.0 / rate
     timeout = httpx.Timeout(5.0, connect=3.0)
-    limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
+    # Each payment is an independent payer: no keep-alive by default. Pinned keep-alive connections would keep all
+    # traffic on the pods that existed when the generator started, starving new pods (HPA scale-out, canaries).
+    keepalive = concurrency if config.env_int("GEN_KEEPALIVE", 0) else 0
+    limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=keepalive)
     async with httpx.AsyncClient(base_url=api_url, timeout=timeout, limits=limits) as client:
         if ready_wait_s > 0:
             await wait_until_ready(client, ready_wait_s)

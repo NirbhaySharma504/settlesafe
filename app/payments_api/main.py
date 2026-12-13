@@ -47,7 +47,11 @@ def version_info() -> dict:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    db.get_pool()
+    pool = db.get_pool()
+    try:  # open POOL_MIN connections before the pod reports ready: a fresh pod (e.g. a canary) must not pay
+        pool.wait(timeout=15.0)  # connection setup + auth on its first real requests
+    except Exception as exc:  # DB not reachable yet: start anyway, connections open on demand
+        log("app.lifecycle", "pool warm-up incomplete", level="warning", error=f"{type(exc).__name__}: {exc}")
     log("app.lifecycle", "payments-api started", **version_info())
     yield
     db.close_pool()

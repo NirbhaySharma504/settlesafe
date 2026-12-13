@@ -118,7 +118,11 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
 
 ## DEPTH (only after Gate 4; order: D1 → D2 + D3 → D5 → D6 → D4 → D7)
 - [x] **D1** API canary (§4.13): `deploy/k8s/jobs/api-canary.yaml` + `ci/scripts/api_canary_check.py` (split by `track`; ≥ 30 requests with one 60 s extension; 5xx ≤ stable + 1 pp; p95 ≤ 1.5× + 50 ms; ES errors fail closed). Build #20 (medium): canary 244 requests, p95 0.7 ms vs stable 1,779 / 5.8 ms → PASS → rolling → canary deleted; 974 probes / 0 errors across the whole lifecycle. 0.3 h
-- [~] **D2** mutation corpus (§4.10): operators/refactors/generator/oracle/runner + tests + `settlesafe-mutation` job pushed. Run restarted 00:54 IST on the VM after fixing a /tmp lock-file permission bug that invalidated the first 114 rows (log `/opt/settlesafe-data/mutation-run.log`; ~40 min for 439 candidates)
+- [x] **D2** mutation corpus (§4.10), 439/439 candidates (finished 01:52 IST 2026-12-14; restarted twice: /tmp lock
+  permission bug, stale worktrees). 289 mutants: 188 caught by tests (65%), 62 oracle-bad, **8 silent** (tests pass,
+  payouts differ; 3 without crashing: mut-0011 early_break, mut-0033 `<`→`<=`, mut-0047 `1`→`0`, all in
+  `app/settlement_job/main.py`), 93 equivalent. 150 refactors: all clean. `docs/results/mutation_corpus_summary.*`.
+  Corpus: gitignored `ml/data/mutation/`, on the VM `/var/lib/jenkins/settlesafe-history/mutation/corpus-latest.jsonl`.
 - [x] **D5** Vault standalone + unseal + dynamic DB creds (2026-12-14 01:41–01:47 IST, ~45 min incl. prep)
   - `vault_mode: standalone` (fallback `dev`): file storage on a 1Gi local-path PVC, 1-share init; unseal key + root
     token only in the Mac's gitignored `ansible/.secrets/vault-init.json`. After a VM/pod restart:
@@ -131,11 +135,15 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
     (init-only, a recon every minute would otherwise mint a Postgres role per minute).
   - Known: the injector's init container and sidecar each take a lease (2 roles per pod); the init one expires in 1 h.
 - [x] **D6** faults `dup-on-retry`, `open-window` pushed (both pass 231/231 tests, both oracle-bad without crashing). Canary: dup-on-retry → FAIL [duplicates, recon, shadow_diff], voided, bucket 0 once; open-window → FAIL [shadow_diff, volume_baseline], voided, bucket 0 once (the candidate settled one window too far; self-checks and recon are consistent with its own scope, so only the judge-side layers see it)
-- [~] **D3** test-failure model, two-stage risk, ml-service, clients + fallback chain, dashboard 4
+- [x] **D3** test-failure model, two-stage risk, ml-service, clients + fallback chain, dashboard 4 (01:05–02:00 IST)
   - [x] testsel_v1 (LR; GroupKFold by mutated file on 164 corpus candidates): APFD 0.924 vs heuristic 0.923 vs random 0.829; caught@30% 0.99
   - [x] ml-service (`ml` ns, NodePort 30090, image `settlesafe-ml:risk_lr_v1-testsel_v1` built on the VM + imported into k3s)
   - [x] `risk_client.py` / `select_client.py` (10 s timeout → base scripts → tier high/full); Jenkinsfile uses them (`ML_URL`)
-  - [ ] two-stage risk (project model on the full corpus), dashboard 4
+  - [x] two-stage risk `risk_project_v1` (calibrated LR on corpus labels + `jit_prior`; GroupKFold by file):
+    AUC 0.866 vs JIT prior alone 0.368 on 346 labelled changes. Served as max(JIT, project): the corpus confounds
+    diff shape with label (1-line mutants vs larger refactors), so alone it would under-score big real commits.
+  - [x] dashboard 4 "SettleSafe 4 · Models" imported
+  - Build #29 (D5 + D3 clients) SUCCESS: high tier (approved by Claude), 2 canary windows passed, dynamic-creds API canary passed.
 - Gate 4 drill by the user (build #26, 2026-12-14 01:00–01:22 IST): `RISK_MODEL`=corrupt → fallback **high**, full suite 232/232,
   user approved the Deploy input and the gate's needs_approval (false volume flag, fixed in 5190507). The API canary then
   **failed closed** with 0 canary/stable requests in ES because Filebeat was OOM-killed (300Mi) → fixed in 3bbb03d
@@ -181,6 +189,15 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
   needs a persistent breach (> 1/3 of 15 s buckets); #28's window re-judged → pass ("transient spike").
 - 2026-12-14 01:29 IST: Claude approved build #27's high-tier Deploy input (risk 0.74 from 746 batched lines; full
   suite 241/241, lint clean). Both canary windows then passed; the build shipped.
+
+- 2026-12-14 02:00 IST: build #30 failed the API canary on p95 (persistent: 3/5 buckets). Cause found in ES: the
+  canary served only 31 `/payments` (stable 2,588; median 77 ms vs 4 ms). The generator's keep-alive connections are
+  balanced per TCP connection, so they stayed pinned to the old stable pods; the canary saw mostly probe traffic plus
+  a few cold-pool payments. Fixes: generator opens a new connection per payment (`GEN_KEEPALIVE=0` default: each payer
+  is an independent client; also lets HPA-added pods take load); API waits for `POOL_MIN=4` warm connections before
+  it reports ready. (#30's ml/docs change itself was fine.)
+- 2026-12-14 02:00 IST: after the jenkins role restart, job-dsl wrote settlesafe-ml/-nightly/-mutation to disk but
+  Jenkins did not load them until "Reload configuration from disk" (POST /reload). Runbook note.
 
 ## Deviations from PLAN
 | When | What | Why |

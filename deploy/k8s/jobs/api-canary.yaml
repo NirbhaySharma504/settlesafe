@@ -31,6 +31,7 @@ spec:
           envFrom: [{ configMapRef: { name: app-config } }]
           env:
             - { name: SERVICE_NAME, value: payments-api }
+            - { name: POOL_MIN, value: "4" }   # warmed before ready (lifespan)
             - { name: TRACK, value: canary }
           ports: [{ containerPort: 8000, name: http }]
           readinessProbe:

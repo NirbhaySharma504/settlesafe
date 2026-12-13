@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="refresh" content="5">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SettleSafe · build #{{ v.build_number }}</title>
+  <style>
+    :root { --ink:#1d2330; --muted:#667085; --line:#e4e7ec; --bg:#f6f7f9; --ok:#067647; --bad:#b42318; --warn:#b54708; }
+    * { box-sizing: border-box; }
+    body { margin:0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+    .banner { background: hsl({{ hue }} 70% 38%); color:#fff; padding:18px 28px; display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px; }
+    .banner h1 { margin:0; font-size:22px; font-weight:650; }
+    .banner .meta { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; opacity:.92; }
+    main { padding:20px 28px 40px; display:grid; gap:18px; grid-template-columns: repeat(12, 1fr); }
+    .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+    .kpi { grid-column: span 3; }
+    .kpi .label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+    .kpi .value { font-size:26px; font-weight:650; margin-top:4px; font-variant-numeric: tabular-nums; }
+    .wide { grid-column: span 7; } .narrow { grid-column: span 5; } .full { grid-column: span 12; }
+    h2 { font-size:13px; margin:0 0 10px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+    table { width:100%; border-collapse:collapse; font-variant-numeric: tabular-nums; }
+    th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+    th { font-size:12px; color:var(--muted); font-weight:600; }
+    td.num, th.num { text-align:right; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; }
+    .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+    .ok { background:#ecfdf3; color:var(--ok); } .bad { background:#fef3f2; color:var(--bad); }
+    .warn { background:#fffaeb; color:var(--warn); } .muted { background:#f2f4f7; color:var(--muted); }
+    .empty { color:var(--muted); padding:8px 0; }
+    @media (max-width: 1000px) { .kpi { grid-column: span 6; } .wide, .narrow { grid-column: span 12; } }
+  </style>
+</head>
+<body>
+  <header class="banner">
+    <h1>{{ v.banner }}</h1>
+    <div class="meta">build #{{ v.build_number }} · {{ v.git_sha[:7] }} · {{ v.image_tag }} · {{ v.track }}</div>
+  </header>
+  <main>
+    <section class="card kpi"><div class="label">Payments · last 5 min</div><div class="value">{{ payments_5m }}</div></section>
+    <section class="card kpi"><div class="label">Success rate</div><div class="value">{{ success_pct if success_pct is not none else "—" }}{% if success_pct is not none %}%{% endif %}</div></section>
+    <section class="card kpi"><div class="label">Held for gate ({{ held_count }} payouts)</div><div class="value">{{ held_net | inr }}</div></section>
+    <section class="card kpi"><div class="label">Released · last hour</div><div class="value">{{ released_net_1h | inr }}</div></section>
+
+    <section class="card wide">
+      <h2>Settlement batches</h2>
+      {% if batches %}
+      <table>
+        <tr><th>Batch</th><th>Track</th><th>Buckets</th><th class="num">Expected</th><th class="num">Settled</th><th class="num">Gross</th><th class="num">Net</th><th>Status</th><th>Recon</th></tr>
+        {% for b in batches %}
+        <tr>
+          <td class="mono" title="build #{{ b.build_number }} · {{ b.git_sha[:7] }}">{{ b.batch_id[:26] }}</td>
+          <td>{{ b.track }}</td>
+          <td class="mono">{{ b.buckets | join(",") if b.buckets|length < 4 else (b.buckets[0]|string ~ "–" ~ b.buckets[-1]|string) }}</td>
+          <td class="num">{{ b.expected if b.expected is not none else "—" }}</td>
+          <td class="num">{{ b.processed if b.processed is not none else "—" }}</td>
+          <td class="num">{{ b.gross | inr }}</td>
+          <td class="num">{{ b.net | inr }}</td>
+          <td><span class="pill {{ 'ok' if b.status == 'released' else 'bad' if b.status == 'voided' else 'warn' if b.status == 'finished' else 'muted' }}">{{ 'held' if b.status == 'finished' else b.status }}</span></td>
+          <td>{% if b.recon_status %}<span class="pill {{ 'ok' if b.recon_status == 'pass' else 'bad' }}">{{ b.recon_status }}</span>{% else %}<span class="pill muted">…</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </table>
+      {% else %}<div class="empty">No settlement batches yet.</div>{% endif %}
+    </section>
+
+    <section class="card narrow">
+      <h2>Canary gate verdicts</h2>
+      {% if gates %}
+      <table>
+        <tr><th>When</th><th>Build</th><th>Verdict</th><th>Failed checks</th></tr>
+        {% for g in gates %}
+        <tr>
+          <td>{{ g.created_at | ist }}</td>
+          <td class="mono">#{{ g.build_number }} {{ g.git_sha[:7] }}</td>
+          <td><span class="pill {{ 'ok' if g.verdict == 'pass' else 'bad' if g.verdict == 'fail' else 'warn' }}">{{ g.verdict | replace('_', ' ') }}</span></td>
+          <td class="mono">{{ g.failed | join(", ") if g.failed else "—" }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+      {% else %}<div class="empty">No canary releases judged yet.</div>{% endif %}
+    </section>
+
+    <section class="card full">
+      <h2>Latest payments</h2>
+      {% if payments %}
+      <table>
+        <tr><th>Time (IST)</th><th>Txn</th><th>Merchant</th><th>Payer VPA</th><th class="num">Amount</th><th>Status</th><th>Settled by</th></tr>
+        {% for p in payments %}
+        <tr>
+          <td>{{ p.created_at | ist }}</td>
+          <td class="mono">{{ (p.txn_id | string)[:8] }}</td>
+          <td>{{ p.merchant_id }}</td>
+          <td class="mono">{{ p.payer_vpa }}</td>
+          <td class="num">{{ p.amount_paise | inr }}</td>
+          <td><span class="pill {{ 'ok' if p.status == 'SUCCESS' else 'bad' }}">{{ p.status }}</span></td>
+          <td class="mono">{{ p.settled_batch_id[:26] if p.settled_batch_id else "—" }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+      {% else %}<div class="empty">No payments yet.</div>{% endif %}
+    </section>
+  </main>
+</body>
+</html>

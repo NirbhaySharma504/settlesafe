@@ -11,8 +11,8 @@
 | CP3 (T+40) | 2026-12-15 11:40 | Unfinished DEPTH merged only if its tests pass and it falls back cleanly; else leave it on its branch |
 | FREEZE (T+46) | 2026-12-15 17:40 | No new features. B7 only |
 
-**Current block:** B1
-**Current status:** Gate 0 green. Start B1, task 1 (`app/common`).
+**Current block:** B2
+**Current status:** B1 green. B2 in progress (Ansible roles, Dockerfile, k8s base).
 
 ## Facts (fill in as they become known; never put secrets here)
 | Item | Value |
@@ -45,15 +45,15 @@
 **Gate 0:** repo pushed; `ssh ss` works → [x] 2026-12-13 (budget alerts + teammate SSH access still optional)
 
 ## B1 App core (5 h): PLAN §3.1, §3.2, §4.1–4.5, §4.14
-- [ ] `app/common`: config, logging (JSON, §3.3 fields), db (pool + FileDsnConnection), money, windows, checksum, schema.sql (+ roles), migrate, seed
-- [ ] payments-api + dashboard
-- [ ] txn-generator
-- [ ] settlement job (+ `--dry-run` → `shadow_payouts`)
-- [ ] recon job (independent; import rule)
-- [ ] gate (all 7 checks, baseline, release/void, resolve, exit codes)
-- [ ] unit + integration + smoke tests (≥ 15 safety)
+- [x] `app/common`: config, logging (JSON, §3.3 fields), db (pool + FileDsnConnection), money, windows, checksum, schema.sql (+ roles), migrate, seed
+- [x] payments-api + dashboard
+- [x] txn-generator
+- [x] settlement job (+ `--dry-run` → `shadow_payouts`)
+- [x] recon job (independent; import rule)
+- [x] gate (all 7 checks, baseline, release/void, resolve, exit codes)
+- [x] unit + integration + smoke tests (≥ 15 safety)
 
-**Gate B1:** `make test itest` green → [ ]
+**Gate B1:** `make test itest` green → [x] 2026-12-13 22:45 IST: 163 tests pass (31 safety), serial and `-n 4`; ruff clean
 
 ## B2 Platform base (4 h): PLAN §6.1, §1
 - [ ] Ansible roles `common`, `docker`, `k3s`, `elk` + `site.yml`
@@ -121,12 +121,15 @@
 | When (IST) | Block | Done | Time spent |
 |---|---|---|---|
 | 2026-12-13 19:45 | B0 | Repo scaffold + context files | 0.2 h |
+| 2026-12-13 22:45 | B1 | App core: common, API + dashboard, generator, settlement (+dry-run), recon, gate; 163 tests | 1.5 h |
 
 ## Deviations from PLAN
 | When | What | Why |
 |---|---|---|
 | 2026-12-13 | VM is D4as_v4 in India South Central (not D4as_v5 in Central India) | Student subscription allows only uaenorth, indiasouthcentral, koreacentral, malaysiawest, eastasia; DSv5/DASv5 quota is 0. Same 4 vCPU / 16 GB, so no plan impact. |
 | 2026-12-13 | No Azure auto-shutdown | Not supported in India South Central. B2 `common` role: enable the VM's managed identity + a cron `az vm deallocate` at 06:00 IST (task added to B2). Until then, stop the VM manually from the portal (Stopped (deallocated)). |
+| 2026-12-13 | Fault design refined (PLAN §4.7): **rounding-drift** = MDR charged per transaction (`sum(fee_for(a))`) instead of per window, integer-only | A safety test forbids float literals in money paths, so the float version would be caught by tests. The per-txn version passes all fixtures (amounts are multiples of 200) and is caught by recon net + shadow. |
+| 2026-12-13 | Fault design refined: **timezone-slip** lives in `settlement_job.params_from_env`: `SCOPE_END` parsed with `strptime(..., '%Y-%m-%dT%H:%M:%SZ').astimezone(UTC)` (naive → local). App pods set `TZ=IST-5:30` (POSIX form, no tzdata needed), so the canary scope shifts 5.5 h back → 0 of 0 settled | The canary always passes `SCOPE_END`, so a "now()" bug would never run in the canary. The env-parsing glue is the deliberately untested seam. |
 | 2026-12-13 | Local Mac Postgres is 18 (Homebrew), not 16 | Already installed; only used for local tests. CI and k3s use PG 16 as planned. |
 
 ## Blockers / notes

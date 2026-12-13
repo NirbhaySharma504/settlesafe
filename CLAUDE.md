@@ -34,7 +34,7 @@ You are the **implementer**. The design is finished and locked in `docs/PLAN.md`
    - Run `make test` (and `make itest` if DB code changed) before pushing.
 9. **After each task:**
    - tick it in `PROGRESS.md` with the time spent;
-   - commit (small, clear message);
+   - commit (small, clear message; **no `Co-Authored-By` or any Claude attribution line**, the user's explicit rule);
    - push.
 
    At each gate, run its check and record the result and date/time in `PROGRESS.md`.

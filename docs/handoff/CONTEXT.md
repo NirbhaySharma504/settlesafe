@@ -1,0 +1,188 @@
+# SettleSafe: full handoff context (base for HANDOFF-50/80/95)
+
+This file lets any AI or engineer continue SettleSafe at the depth of the session that built it. Read it, then
+`CLAUDE.md`, `docs/PROGRESS.md` (live status, gates, deviations) and `docs/PLAN.md` (locked design; §1 and §3 must
+never change). **Never put secrets in git.** All values below are locations, not secrets.
+
+## 1. What this is
+- Course: CSE 816 (Software Production Engineering) final project.
+  - Team "goldbergs": Nirbhay Sharma (user) and Aaryan Antala. TA: Swayam. Demo over Google Meet.
+  - Marks out of 30: working pipeline 20, Vault + Ansible + HPA 3, innovation 2, domain (finance) 5.
+- Product: a UPI-style settlement service shipped by a Jenkins pipeline with two release controls:
+  - **(A) Adaptive delivery:** commit-risk model + guardrails → tier low/medium/high → how many tests run, approval, canaries.
+  - **(B) Reconciliation-aware settlement canary:**
+    - New code settles bucket 0 (10% of merchants) with payouts held.
+    - The *stable* image judges it with self-checks, an independent recon, a shadow diff and a volume baseline.
+    - Bad money → payouts voided, bucket 0 re-settled by the stable image, release stopped, even when Kubernetes says Completed.
+- Repo: `git@github.com:NirbhaySharma504/settlesafe.git`, branch `main`.
+  - Fault branches `faults/*`, never merged into main except in the demo flow.
+
+## 2. Working conventions (user's rules)
+- Commit **and push** after every task, without asking; keep moving through blocks all night.
+  - Commit messages must have **no `Co-Authored-By` and no Claude attribution**.
+  - Before each commit: `git diff --cached | grep -iE "password|token|secret"`.
+- Order: CORE B0–B7 strict; DEPTH D1–D7 only after Gate 4 (green). **B7 (evaluation, report, recording) is never skipped.**
+- Fallback-first: every DEPTH upgrade keeps its base as automatic fallback. Any ML failure → base; base fails → tier high + full suite.
+- Money: integer paise only; fee = `ceil(gross*5/1000)` per (merchant, 2-min window).
+  - `app/recon_job` must not import `app.settlement_job`, `app.common.money` or `app.common.windows`.
+- Fixtures: < 200 rows per scope, amounts multiples of 200 paise (the faults depend on it). Never weaken a test to hide a fault.
+- Usage handoffs: from 01:05 IST 2026-12-14, at 50/80/95% of the 5-hour plan limit write `docs/handoff/HANDOFF-50|80|95.md`.
+  - Each is a full copy of this file updated to that moment. Commit and push it.
+
+## 3. Infrastructure and access (secrets live only on the user's Mac or in Vault)
+- **Azure VM `settlesafe-vm`:**
+  - Standard_D4as_v4 (4 vCPU / 16 GB), India South Central, Ubuntu 24.04.
+  - Public IP 172.198.49.227. NSG: only 22 and 8080 open. Runs 24/7 until the demo (no auto-shutdown in this region).
+- **SSH:** `ssh ss`. `~/.ssh/config` has LocalForwards:
+  - 8000 → 30080 (API)
+  - 5601 (Kibana)
+  - 8200 → 30820 (Vault)
+  - 9200 (ES)
+  - For one-off commands while a tunnel is open: `ssh -o ClearAllForwardings=yes ss '...'`.
+- **k3s** (traefik disabled), Helm 3. Namespaces:
+  - `settlesafe`: postgres StatefulSet, payments-api + HPA 2–6 @60% CPU, NodePort 30080, txn-generator, CronJobs `settlement-stable` (*/2) and `recon` (* * * * *), ConfigMaps `app-config` (TZ=IST-5:30) and `settlement-tracks` (stable_buckets 0-9)
+  - `vault`: dev mode, Helm chart 0.29.1 with injector, NodePort 30820
+  - `observability`: Filebeat DaemonSet
+- **ELK 8.15.3:** Docker Compose project `elk` under `/opt/settlesafe/deploy/elk`.
+  - ES :9200, security off, 1 GB heap.
+  - Logstash :5044 (beats) and 127.0.0.1:8081 (http, Jenkins events).
+  - Kibana 127.0.0.1:5601.
+  - Indices are daily: `app-logs-*`, `settlement-results-*`, `recon-results-*`, `deploy-gate-*`, `ci-builds-*`, `ci-tests-*`, `deployments-*`, `ml-*`.
+  - Kibana dashboards: "SettleSafe 1 · App activity", "2 · Settlement health", "3 · CI & deployments".
+- **Jenkins:** 2.580.x LTS on Java 21, native, :8080.
+  - Admin password: `/etc/default/jenkins-casc` on the VM (`JENKINS_ADMIN_PASSWORD`).
+  - JCasC + job-dsl create job `settlesafe-main` (GitHub webhook + pollSCM H/5). CI venv: `/opt/settlesafe-ci/venv`.
+  - Vault AppRole credential id `vault-approle` (role/secret ids in `/etc/default/jenkins-vault`).
+  - POSTs to the Jenkins API need a crumb (`/crumbIssuer/api/json` + cookie jar).
+- **Vault (dev, in-memory).** After any Vault restart: `ansible-playbook -i ansible/inventory.ini ansible/site.yml --tags vault`.
+  - KV v2 paths: `secret/settlesafe/db` (username, password, dsn), `secret/settlesafe/pg-superuser`, `secret/ci/dockerhub` (username, token).
+  - Policies (in `vault/policies/*.hcl`): settlesafe-app, settlesafe-migrate, postgres, jenkins.
+  - Kubernetes auth roles for SAs settlesafe, settlesafe-migrate, postgres.
+  - Injector: API sidecar; CronJobs, Jobs and postgres are init-only.
+  - Dev root token and AppRole ids: gitignored `ansible/.secrets/` on the Mac.
+- **Docker Hub:** `hades504/settlesafe:<BUILD>-<SHA7>` (the user is `hades504`). Token in Vault `secret/ci/dockerhub`.
+- **Ansible** (from the Mac):
+  - `ansible-playbook -i ansible/inventory.ini ansible/site.yml [--tags common,docker,k3s,elk,vault,jenkins,app_deploy]`. Idempotent (re-run changed=0).
+  - Secrets in gitignored `ansible/secrets.yml` and `ansible/.secrets/`.
+- **Local dev (Mac):** `.venv` (Python 3.12), Homebrew Postgres 18.
+  - Run: `TEST_DATABASE_URL=postgresql://localhost/settlesafe_test .venv/bin/pytest -q -n 4`. Currently **231 tests pass**.
+  - Lint: `.venv/bin/ruff check .`. No Docker on the Macs.
+
+## 4. Code map
+- **`app/common/`:** config, db (`FileDsnConnection` re-reads `/vault/secrets/db` per connection), logging (JSON lines), money, windows, checksum, migrate (+ `schema.sql`), seed.
+- **`app/payments_api/main.py`:**
+  - FastAPI: `POST /payments`, `/health`, `/version`, `/api/batches`, `/api/gates`, dashboard.
+  - Banner "SettleSafe — every paisa reconciled · build #N · sha".
+  - Request logs carry `track`.
+- **`app/txn_generator/main.py`:** async, 20 tps. Waits for /health; load shedding with a `dropped` counter.
+- **`app/settlement_job/main.py`:**
+  - Scope from `SCOPE_END`, else floor(now). Expected snapshot, then keyset pages ordered by txn_id (PAGE_SIZE 200), grouped by (merchant, window).
+  - Payout insert is `ON CONFLICT (idempotency_key) WHERE status <> 'voided' DO NOTHING`.
+  - `DRY_RUN=1` → `shadow_payouts`. `TRACK` is stable/canary/shadow (shadow requires dry run).
+- **`app/recon_job/`:** an independent recompute; it fails closed.
+- **`app/gate/`:**
+  - Blocking checks: count, amount, checksum, duplicates, recon, shadow_diff.
+  - The volume baseline is needs_approval. It uses median ± max(4·MAD, 20%) over 30 bucket-0 windows, **anchored on the batch's `started_at`**, never on the candidate's reported scope.
+  - Exit codes: 0 pass (release), 1 fail (void), 3 needs_approval.
+- **`ci/Jenkinsfile`:** stages in order:
+  1. Checkout: clears `reports/`, computes changed.txt.
+  2. Change features: `ml/features/change.py`.
+  3. Risk: `ml/risk/score.py`. Reasons are rendered with `jq`, because the sandbox forbids `JSONArray.join`.
+  4. Test plan: `ci/select_tests.py`. Pytest runs `@reports/tests.txt`.
+  5. Lint.
+  6. Test: CI Postgres via compose, `pytest -n 4 --reruns 1`, JUnit, `ship_junit`.
+  7. Build & push: `withVault` Docker Hub.
+  8. Migrate.
+  9. Approve: tier high, 15-minute `input`.
+  10. Settlement canary: only if batch code changed or tier high; 2 windows if high.
+  11. API rollout: low → rolling update; medium/high → API canary pod with a 60/180 s bake and an ES check, then the rolling update.
+  12. Promote batch images.
+  13. Post: `ci.build` and `ci.deploy` events.
+  - Build parameter `RISK_MODEL` points the scorer at another model file (drills).
+- **`ci/scripts/`:**
+  - `settlement_canary.sh <IMAGE> <BUILD> <N> <SHA>`: bucket-0 mutex ConfigMap `settlement-canary-lock`. Judge = current `cronjob/settlement-stable` image.
+  - `wait_window.py`, `resolve_gate.sh`.
+  - `fault_experiment.sh [REPEATS] [branches…]`: builds fault images on the VM and imports them into k3s, runs the canary, checks the SQL exactly-once invariants, writes `reports/fault_experiment.jsonl` on the VM.
+  - `api_canary_check.py`, `zero_downtime_check.py` (`--stop-file` mode), `post_event.py`, `ship_junit.py`.
+- **`ml/`:**
+  - `features/change.py`: Kamei metrics + money_path/schema/deps/infra/batch_code flags.
+  - `features/importgraph.py`.
+  - `risk/train.py`: ApacheJIT; data in gitignored `ml/data/apachejit/apachejit_total.csv`, downloaded from github.com/harsh8398/apachejit `dataset/`.
+  - `risk/score.py`, `risk/guardrails.py`.
+  - Committed model: `ml/models/risk_lr_v1.joblib` + `.metrics.json`.
+  - `mutation/` (D2): `operators.py`, `refactors.py`, `generate.py`, `oracle.py`, `run.py`.
+- **`deploy/`:** `k8s/base/*.yaml` and `k8s/jobs/*.yaml`. The jobs are envsubst templates: db-migrate, settlement-shadow/canary, recon-once, canary-gate, load-spike, api-canary.
+- **`observability/`:**
+  - Logstash pipeline routes by `event.dataset`.
+  - ES index template (numeric mappings for build fields).
+  - `kibana/build_dashboards.py` → `dashboards.ndjson`, imported by the `elk` role.
+
+## 5. Status and evidence (2026-12-14 ~00:55 IST)
+- **Gate B2, Gate 1** (push → webhook → … → refresh shows build; ELK logs) and **Gate 2** (Vault, no secrets in git, HPA 2→6, idempotent Ansible): green 2026-12-13.
+- **Gate 3 green** (run fx12132355):
+
+  | Candidate | Canary Job | Gate | Caught by | Batch |
+  |---|---|---|---|---|
+  | skip-half | Complete | FAIL | count, amount, checksum, recon, shadow | voided |
+  | rounding-drift | Complete | FAIL | recon, shadow | voided |
+  | timezone-slip | Complete | FAIL | shadow_diff + volume_baseline (after the anchor fix; 0 txns vs band [166, 326]) | voided |
+  | clean | Complete | PASS | — | released |
+
+  Every run: 0 live duplicates, 0 bucket-0 transactions left unsettled.
+- **Gate 4 green:**
+  - #14 docs → low, heuristic 169/204.
+  - #19 money path → medium, heuristic 193/204, 1-window canary pass.
+  - #17 Jenkinsfile → medium, full suite.
+  - #18 drill (`RISK_MODEL` → corrupt file) → fallback high, full suite, approval prompt. Unapproved after 15 min → "not deploying".
+  - Claude must NOT approve Jenkins inputs (the auto-mode classifier blocked it). The demo approval is the user's.
+- **Risk model:** ApacheJIT, 106,674 commits, time split 80/20.
+  - LR AUC 0.801, Brier 0.135; 52% of buggy commits caught at 20% effort. HGB AUC 0.812 (LR deployed).
+  - Figure: `docs/figures/risk_effort_curve.png`.
+- **D1 API canary done** (build #20): canary 244 requests vs stable 1,779 → pass; 974 probes, 0 errors.
+- **D2 in progress:**
+  - Corpus run on the VM: clone `/opt/settlesafe-data/mutation-repo`, scratch Postgres compose project `mutation` on port 55499.
+  - Command: `nohup /opt/settlesafe-ci/venv/bin/python -m ml.mutation.run --pg postgresql://postgres:ci@127.0.0.1:55499/postgres --jobs 2`.
+  - Log: `/opt/settlesafe-data/mutation-run.log`. Output: `/opt/settlesafe-data/mutation-repo/ml/data/mutation/corpus.jsonl`.
+  - 439 candidates: 289 mutants + 150 refactors, seed 816. The run is resumable.
+  - Oracle reference: 150 payouts, 1,948 transactions settled.
+- **D6 faults pushed** (both pass all 231 tests; both are oracle-bad without crashing):
+  - `faults/dup-on-retry`: settles page by page and retries own-batch conflicts under a page key → duplicate payouts.
+  - `faults/open-window`: SCOPE_END taken as the window to settle *through* → scope one window too far.
+  - Canary run started: `ci/scripts/fault_experiment.sh 1 dup-on-retry open-window`. Log: `/opt/settlesafe/reports/fx-run3.out`.
+  - Expected: dup-on-retry → duplicates + shadow (+ recon); open-window → shadow + baseline.
+
+## 6. What is left (in this order)
+1. **D2 finish:**
+   - When the corpus completes, copy it to the Mac (gitignored `ml/data/mutation/`) and summarise:
+     - per operator: test-caught %, oracle-bad %, silent (tests pass ∧ oracle bad);
+     - refactors: % clean.
+   - Add `ci/Jenkinsfile.mutation` and a job-dsl `settlesafe-mutation` job in the jenkins role (JCasC) to run it on demand.
+2. **D6 finish:** record the canary results in PROGRESS. Optionally add both to E1.
+3. **D5 Vault depth:**
+   - Standalone Vault, file storage on a PVC, 1-share init with keys only on the Mac in `ansible/.secrets/vault-init.json`, `--tags unseal`.
+   - Database secrets engine: a `vault_admin` connection and role `settlesafe-app` that runs `CREATE ROLE … VALID UNTIL … IN ROLE settlesafe_rw`, TTL 1h, max 24h.
+   - Switch the API template to `database/creds/settlesafe-app`. `FileDsnConnection` already re-reads the file.
+   - Fallback: dev KV. Keep the current state recoverable; do it in a maintenance window, because pipeline builds depend on Vault.
+4. **D3:**
+   - Test-failure model (HGB vs LR by APFD; features in PLAN §4.9).
+   - Two-stage risk: project model on the corpus labels with the `jit_prior` feature.
+   - `ml-service` (FastAPI `/risk`, `/select-tests`, `/model-info`, `/health`; namespace `ml`, NodePort 30090, image `settlesafe-ml`).
+   - `risk_client.py`/`select_client.py` with a 10 s timeout and fallback to the base scripts; dashboard 4.
+5. **D4:** `Jenkinsfile.ml` + `ml/registry.py` (promote if AUC/APFD ≥ current + 0.01) + `Jenkinsfile.nightly` (misses).
+6. **D7:** E6 (test selection on held-out mutants: % failing caught at 10/30/60% budget, APFD) and E7 (gate on silent mutants by layer).
+7. **B7 (reserved 5 h, never skip):**
+   - E1: 3 runs per fault + 8 clean, via `fault_experiment.sh 3 …`.
+   - E2: done (metrics.json).
+   - E3: ≥ 10 real commits across tiers, from `ci-builds`.
+   - E4: HPA RATE=400.
+   - E5: zero-downtime probes from deploy events.
+   - Write `docs/results.md`, `docs/report.md`, `docs/demo-script.md`, the runbook and the course form text (PLAN §10, only features that landed); record, rehearse.
+
+## 7. Known issues and lessons
+- Today's `ci-builds` docs were lost by a reindex mistake and restored from Jenkins artifacts (`restored: true`).
+  - Lesson: `refresh=true` on the first reindex, and verify counts before deleting.
+- A corrupt model committed to git is caught by unit tests (#15/#16 failed). Simulate CI-host breakage with `RISK_MODEL`.
+- API canary pods share the stable selector `app=payments-api`; they are told apart by `track=canary` (documented deviation).
+- Dashboard objects need `typeMigrationVersion`, and bucket columns first. A full page reload is needed after import.
+- PyPI from the VM needs classic TLS curves (OpenSSL config in the Dockerfile).
+- Jenkins sandbox: avoid `.join`/`.take` on JSON arrays and `String.format`; use `jq` in `sh` instead.

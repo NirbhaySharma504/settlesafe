@@ -11,8 +11,8 @@
 | CP3 (T+40) | 2026-12-15 11:40 | Unfinished DEPTH merged only if its tests pass and it falls back cleanly; else leave it on its branch |
 | FREEZE (T+46) | 2026-12-15 17:40 | No new features. B7 only |
 
-**Current block:** B5
-**Current status:** Gates B2, 1 and 2 green (2026-12-13 23:45 IST, ahead of CP1). Start B5: settlement canary (job templates, `settlement_canary.sh`, Jenkinsfile stage 10, 3 CORE faults).
+**Current block:** B6
+**Current status:** Gates B2, 1, 2 and 3 green (Gate 3: 2026-12-14 00:05 IST, far ahead of CP2). B6: Jenkinsfile stages 2–4, 9 live since build #12; Gate 4 sample commits next.
 
 ## Facts (fill in as they become known; never put secrets here)
 | Item | Value |
@@ -84,16 +84,25 @@
 ## B5 Settlement canary (6 h): PLAN §4.6, §4.7, §3.5
 - [x] `k8s/jobs` templates (shadow, canary, recon-once, gate, migrate, load-spike); all Vault-injected (init-only agent)
 - [x] `settlement_canary.sh`, `wait_window.py`, `resolve_gate.sh`, judge-image logic, bootstrap skip, resettle. Clean run on the VM (t2): 292 bucket-0 rows (2 pages), shadow diff 0, baseline ok (median 239, 27 windows), gate PASS, 5 payouts released
-- [ ] Jenkinsfile stage 10 (always on, 1 window for now)
-- [ ] `faults/skip-half`, `faults/rounding-drift`, `faults/timezone-slip` (each passes the full suite)
-- [ ] `fault_experiment.sh`
+- [x] Jenkinsfile stage 10: canary → exit 3 → `input` (15 min, default reject) → resolve; fail → FAILURE with the reason, `failure_class=gate`. Builds #6–#9 green with canary PASS. Canary mutex (ConfigMap lock) so pipeline and experiments never share bucket 0
+- [x] `faults/skip-half`, `faults/rounding-drift`, `faults/timezone-slip` pushed (each passes the full suite: 182/182)
+- [x] `fault_experiment.sh`: builds each fault image on the VM, imports it into k3s, runs the canary, checks the money with SQL → `reports/fault_experiment.jsonl`
 
-**Gate 3 (30/30):** each fault → Completed → FAIL at the expected layers → voided → bucket 0 settled exactly once; clean → PASS + released → [ ]
+**Gate 3 (30/30):** each fault → Completed → FAIL at the expected layers → voided → bucket 0 settled exactly once; clean → PASS + released → [x] **GREEN 2026-12-14 00:05 IST** (run fx12132355):
+
+| Candidate | Canary Job | Gate | Failed checks | Batch | Live dup keys | Bucket-0 txns left unsettled |
+|---|---|---|---|---|---|---|
+| skip-half | Complete | FAIL | count, amount, checksum, recon, shadow_diff | voided | 0 | 0 |
+| rounding-drift | Complete | FAIL | recon, shadow_diff | voided | 0 | 0 |
+| timezone-slip | Complete | FAIL | shadow_diff (self-checks pass 0 = 0) | voided | 0 | 0 |
+| clean (8-33f4e7b) | Complete | PASS | none | released | 0 | 0 |
+
+Found by this run: the baseline compared against history before the *candidate-reported* scope, so a slipped scope picked its own (empty) comparison window and showed `skipped`. Fixed: the gate anchors history on the batch's `started_at` (DB clock), so timezone-slip now also trips the baseline (integration test added).
 
 ## B6 Adaptive base (3 h): PLAN §4.8, §4.9, §3.5
-- [ ] ApacheJIT download (check columns) → `ml/risk/train.py` → `risk_lr_v1.joblib`, `metrics.json`, effort-curve figure
-- [ ] `ml/features/change.py`, `ml/risk/score.py`, `guardrails.py` + tests
-- [ ] `ci/select_tests.py` + tests
+- [x] ApacheJIT `dataset/apachejit_total.csv` (106,674 commits, columns as planned) → `ml/risk/train.py` → `risk_lr_v1.joblib` + metrics + `docs/figures/risk_effort_curve.png`. Time split 80/20: **LR AUC 0.801**, Brier 0.135, 52% of buggy commits caught at 20% effort; HGB AUC 0.812 (within 0.03 → LR deployed)
+- [x] `ml/features/change.py`, `ml/risk/score.py`, `guardrails.py` + tests (corrupt/missing model or features → tier high, `fallback: true`)
+- [x] `ci/select_tests.py` (+ `ml/features/importgraph.py`) + tests; history = last full-run JUnit kept in `/var/lib/jenkins/settlesafe-history`
 - [ ] Jenkinsfile stages 2–4, 9 + the tier matrix; dashboard 3
 
 **Gate 4:** builds show score, tier, reasons and tests X/Y; low/medium/high sample commits take their paths; corrupt model → fallback high, still ships → [ ]
@@ -125,6 +134,8 @@
 | 2026-12-13 23:05 | B2 | Ansible common/docker/k3s/elk/app_deploy, Dockerfile, compose, k8s base, Logstash + template; VM provisioned | 0.5 h |
 | 2026-12-13 23:20 | B3 | Jenkins role + JCasC, Jenkinsfile, Filebeat, CI scripts; stages run by hand on VM | 0.5 h |
 | 2026-12-13 23:45 | B4 | Vault (dev, KV, policies, k8s auth, injector, AppRole/withVault), Secret removal, HPA spike, dashboards 1–2, idempotency | 0.7 h |
+| 2026-12-14 00:05 | B5 | Canary templates + script, stage 10, 3 faults, fault_experiment.sh, Gate 3 | 0.8 h |
+| 2026-12-14 00:15 | B6 | ApacheJIT model, change features, scorer + guardrails, test selection, Jenkinsfile stages 2–4/9, dashboard 3 | 0.6 h |
 
 ## Deviations from PLAN
 | When | What | Why |
@@ -139,4 +150,4 @@
 | 2026-12-13 | Local Mac Postgres is 18 (Homebrew), not 16 | Already installed; only used for local tests. CI and k3s use PG 16 as planned. |
 
 ## Blockers / notes
-- (none)
+- 2026-12-14: while fixing ci-builds field types I lost today's `ci.build` documents (a reindex read an unrefreshed temp index). Restored builds #2–#10 from the archived `reports/build_event.json` artifacts with their original timestamps (`restored: true`). Builds #1 (failed before checkout) and one manual smoke event are gone.

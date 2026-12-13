@@ -121,7 +121,16 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
 - [~] **D2** mutation corpus (§4.10): operators/refactors/generator/oracle/runner + tests + `settlesafe-mutation` job pushed. Run restarted 00:54 IST on the VM after fixing a /tmp lock-file permission bug that invalidated the first 114 rows (log `/opt/settlesafe-data/mutation-run.log`; ~40 min for 439 candidates)
 - [ ] **D5** Vault standalone + unseal + dynamic DB creds
 - [x] **D6** faults `dup-on-retry`, `open-window` pushed (both pass 231/231 tests, both oracle-bad without crashing). Canary: dup-on-retry → FAIL [duplicates, recon, shadow_diff], voided, bucket 0 once; open-window → FAIL [shadow_diff, volume_baseline], voided, bucket 0 once (the candidate settled one window too far; self-checks and recon are consistent with its own scope, so only the judge-side layers see it)
-- [ ] **D3** test-failure model, two-stage risk, ml-service, clients + fallback chain, dashboard 4
+- [~] **D3** test-failure model, two-stage risk, ml-service, clients + fallback chain, dashboard 4
+  - [x] testsel_v1 (LR; GroupKFold by mutated file on 164 corpus candidates): APFD 0.924 vs heuristic 0.923 vs random 0.829; caught@30% 0.99
+  - [x] ml-service (`ml` ns, NodePort 30090, image `settlesafe-ml:risk_lr_v1-testsel_v1` built on the VM + imported into k3s)
+  - [x] `risk_client.py` / `select_client.py` (10 s timeout → base scripts → tier high/full); Jenkinsfile uses them (`ML_URL`)
+  - [ ] two-stage risk (project model on the full corpus), dashboard 4
+- Gate 4 drill by the user (build #26, 2026-12-14 01:00–01:22 IST): `RISK_MODEL`=corrupt → fallback **high**, full suite 232/232,
+  user approved the Deploy input and the gate's needs_approval (false volume flag, fixed in 5190507). The API canary then
+  **failed closed** with 0 canary/stable requests in ES because Filebeat was OOM-killed (300Mi) → fixed in 3bbb03d
+  (700Mi, idle-file close, bounded queue). 2,584 probes, 0 errors. Run 2 of 2 never ran after the approval → fixed in
+  337a2d1 (the pipeline resumes the remaining windows).
 - [ ] **D4** `Jenkinsfile.ml` + registry + nightly
 - [ ] **D7** E6, E7 experiments
 

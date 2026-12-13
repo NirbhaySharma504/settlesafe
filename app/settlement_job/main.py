@@ -177,23 +177,28 @@ def _create_batch(conn: psycopg.Connection, p: SettlementParams) -> None:
     )
 
 
-def _settle_group(conn: psycopg.Connection, p: SettlementParams, g: _Group) -> bool:
+_INSERT_PAYOUT = """INSERT INTO payouts (batch_id, merchant_id, window_start, window_end, txn_count,
+                                        gross_paise, fee_paise, net_paise, status, idempotency_key)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"""
+
+
+def _settle_group(conn: psycopg.Connection, p: SettlementParams, g: _Group, page_no: int = 0) -> bool:
     """Write one payout and mark its transactions atomically. False if it was skipped."""
     gross, fee, net = money.split(g.gross)
+    key = idempotency_key(g.merchant_id, g.window_start, g.window_end)
+    values = (p.batch_id, g.merchant_id, g.window_start, g.window_end, len(g.txn_ids), gross, fee, net,
+              p.payout_status)
     try:
         with conn.transaction():
-            row = conn.execute(
-                """INSERT INTO payouts (batch_id, merchant_id, window_start, window_end, txn_count,
-                                        gross_paise, fee_paise, net_paise, status, idempotency_key)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                   ON CONFLICT (idempotency_key) WHERE status <> 'voided' DO NOTHING
-                   RETURNING payout_id""",
-                (p.batch_id, g.merchant_id, g.window_start, g.window_end, len(g.txn_ids),
-                 gross, fee, net, p.payout_status,
-                 idempotency_key(g.merchant_id, g.window_start, g.window_end)),
-            ).fetchone()
+            row = conn.execute(_INSERT_PAYOUT + " ON CONFLICT (idempotency_key) WHERE status <> 'voided' DO NOTHING"
+                               " RETURNING payout_id", (*values, key)).fetchone()
             if row is None:
-                return False  # a live payout already exists for this merchant-window
+                owner = conn.execute("SELECT batch_id FROM payouts WHERE idempotency_key = %s AND status <> 'voided'",
+                                     (key,)).fetchone()
+                if owner is None or owner["batch_id"] != p.batch_id:
+                    return False  # a live payout from another batch already covers this merchant-window
+                # Our own earlier page already wrote this merchant-window: retry under a page-scoped key.
+                row = conn.execute(_INSERT_PAYOUT + " RETURNING payout_id", (*values, f"{key}:p{page_no}")).fetchone()
             cur = conn.execute(
                 "UPDATE transactions SET settled_batch_id = %s "
                 "WHERE txn_id = ANY(%s) AND settled_batch_id IS NULL",
@@ -237,25 +242,27 @@ def run_settlement(conn: psycopg.Connection, p: SettlementParams) -> dict:
         _create_batch(conn, p)
 
     expected = expected_snapshot(conn, p)
-    groups = group_rows(fetch_pages(conn, p), p.window_minutes)
 
     processed_ids: list = []
     settled_amount = 0
     failed = 0
     created = 0
-    for key in sorted(groups):
-        g = groups[key]
-        if p.dry_run:
-            _write_shadow(conn, p, g)
-            ok = True
-        else:
-            ok = _settle_group(conn, p, g)
-        if ok:
-            created += 1
-            processed_ids.extend(g.txn_ids)
-            settled_amount += g.gross
-        else:
-            failed += len(g.txn_ids)
+    # Settle page by page so memory stays flat however large the backlog is.
+    for page_no, page in enumerate(fetch_pages(conn, p)):
+        groups = group_rows(iter([page]), p.window_minutes)
+        for key in sorted(groups):
+            g = groups[key]
+            if p.dry_run:
+                _write_shadow(conn, p, g)
+                ok = True
+            else:
+                ok = _settle_group(conn, p, g, page_no)
+            if ok:
+                created += 1
+                processed_ids.extend(g.txn_ids)
+                settled_amount += g.gross
+            else:
+                failed += len(g.txn_ids)
 
     duplicates = 0 if p.dry_run else count_duplicate_payouts(conn, p.batch_id)
     result = {

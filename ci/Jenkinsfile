@@ -1,5 +1,5 @@
 // SettleSafe main pipeline (PLAN §5). B3 scope: checkout → lint → full test suite → image → migrate →
-// zero-downtime rolling update → promote batch images → record. Secrets: Vault only (withVault). Risk tiers, test selection and the
+// settlement canary (stage 10) → zero-downtime rolling update → promote batch images → record. Secrets: Vault only (withVault). Risk tiers, test selection and the
 // settlement canary (stages 2–4, 9, 10) are added in B5/B6.
 pipeline {
   agent any
@@ -92,6 +92,43 @@ pipeline {
         '''
       }
     }
+    stage('Settlement canary') {
+      // PLAN §4.6: candidate settles bucket 0 with payouts held; the stable (judge) image re-checks the money.
+      when { expression { env.GIT_BRANCH in ['origin/main', 'main'] } }
+      steps {
+        script {
+          def allow = env.COMMIT_MSG.contains('[settlement-change]') ? '1' : ''
+          int rc = sh(returnStatus: true, script: """
+            ALLOW_DIFF='${allow}' PY="\$VENV/bin/python" ci/scripts/settlement_canary.sh "\$IMAGE" "\$BUILD_NUMBER" 1 "\$SHA7"
+          """)
+          def rep = readJSON file: 'reports/settlement_canary.json'
+          env.CANARY_VERDICT = rep.verdict
+          if (rc == 3) {
+            def last = rep.results[rep.results.size() - 1]
+            String decision = 'reject'
+            try {
+              timeout(time: 15, unit: 'MINUTES') {
+                decision = input(message: "Settlement gate needs approval for ${last.batch_id} " +
+                                          "(flagged: ${last.failed_checks}). Release the held payouts?",
+                                 parameters: [choice(name: 'DECISION', choices: ['reject', 'approve'])])
+              }
+            } catch (err) {
+              echo "No approval within 15 minutes (or aborted): rejecting"
+            }
+            rc = sh(returnStatus: true, script: "ci/scripts/resolve_gate.sh '${rep.judge}' '${last.batch_id}' '${decision}' \"\$BUILD_NUMBER\"")
+            env.CANARY_VERDICT = rc == 0 ? 'approved' : 'rejected'
+          }
+          if (rc != 0) {
+            String why = ''
+            for (r in rep.results) { why += "${r.batch_id}: ${r.verdict} ${r.failed_checks}; " }
+            env.FAILURE_CLASS = 'gate'
+            env.ROLLBACK_REASON = "settlement canary ${env.CANARY_VERDICT}: ${why}"
+            currentBuild.description = "${env.SHA7}: SETTLEMENT GATE FAILED (${why.trim()})"
+            error("Settlement canary failed: ${why}payouts voided, bucket 0 re-settled by the stable image; not deploying.")
+          }
+        }
+      }
+    }
     stage('API rollout') {
       when { expression { env.GIT_BRANCH in ['origin/main', 'main'] } }
       steps {
@@ -128,18 +165,24 @@ pipeline {
         sh 'mkdir -p reports'
         writeJSON file: 'reports/build_event.json', json: [
           build_number: env.BUILD_NUMBER, git_sha: env.SHA7, image: env.IMAGE, result: currentBuild.currentResult,
-          commit_message: env.COMMIT_MSG, selection_mode: 'full', test_duration_s: env.TEST_DURATION,
+          commit_message: env.COMMIT_MSG, selection_mode: 'full', failure_class: env.FAILURE_CLASS,
+          settlement_canary: env.CANARY_VERDICT, test_duration_s: env.TEST_DURATION,
           duration_s: currentBuild.duration.intdiv(1000), commit_to_live_s: live,
         ]
       }
       sh '"$VENV/bin/python" -m ci.scripts.post_event ci.build --json reports/build_event.json || true'
-      sh '''
-        if [ -f reports/zero_downtime.json ]; then
-          "$VENV/bin/python" -m ci.scripts.post_event ci.deploy build_number="$BUILD_NUMBER" git_sha="$SHA7" \
-            verdict="$( [ "$(jq -r .errors reports/zero_downtime.json)" = 0 ] && echo pass || echo fail )" \
-            zero_downtime="$(cat reports/zero_downtime.json)" || true
-        fi
-      '''
+      script {
+        if (env.GIT_BRANCH in ['origin/main', 'main']) {
+          def ev = [build_number: env.BUILD_NUMBER, git_sha: env.SHA7, result: currentBuild.currentResult,
+                    verdict: currentBuild.currentResult == 'SUCCESS' ? 'pass' : 'fail',
+                    failure_class: env.FAILURE_CLASS ?: (currentBuild.currentResult == 'SUCCESS' ? null : 'test_or_infra'),
+                    rollback_reason: env.ROLLBACK_REASON]
+          if (fileExists('reports/settlement_canary.json')) { ev.settlement_canary = readJSON(file: 'reports/settlement_canary.json') }
+          if (fileExists('reports/zero_downtime.json')) { ev.zero_downtime = readJSON(file: 'reports/zero_downtime.json') }
+          writeJSON file: 'reports/deploy_event.json', json: ev
+          sh '"$VENV/bin/python" -m ci.scripts.post_event ci.deploy --json reports/deploy_event.json || true'
+        }
+      }
       archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true
     }
     cleanup {

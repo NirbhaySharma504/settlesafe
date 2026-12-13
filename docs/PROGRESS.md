@@ -82,8 +82,8 @@
 **Gate 2 (+3):** no secrets in the repo; `/vault/secrets/db` present in pods; HPA 2 → ≥ 4; re-run ≈ 0 changed → [x] 2026-12-13 23:45 IST: 0 of 7 real secret values in any commit (`git log --all -S`), no k8s Secrets in `settlesafe`, `/vault/secrets/db` in api pods, HPA 2 → 6, `site.yml` re-run changed=0. Webhook-triggered build #3 green (119 probes / 0 errors)
 
 ## B5 Settlement canary (6 h): PLAN §4.6, §4.7, §3.5
-- [ ] `k8s/jobs` templates (shadow, canary, recon-once, gate, migrate)
-- [ ] `settlement_canary.sh`, `wait_window.py`, judge-image logic, bootstrap skip, resettle
+- [x] `k8s/jobs` templates (shadow, canary, recon-once, gate, migrate, load-spike); all Vault-injected (init-only agent)
+- [x] `settlement_canary.sh`, `wait_window.py`, `resolve_gate.sh`, judge-image logic, bootstrap skip, resettle. Clean run on the VM (t2): 292 bucket-0 rows (2 pages), shadow diff 0, baseline ok (median 239, 27 windows), gate PASS, 5 payouts released
 - [ ] Jenkinsfile stage 10 (always on, 1 window for now)
 - [ ] `faults/skip-half`, `faults/rounding-drift`, `faults/timezone-slip` (each passes the full suite)
 - [ ] `fault_experiment.sh`

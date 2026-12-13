@@ -16,9 +16,15 @@ def settle(conn, buckets=ALL_BUCKETS, scope_end=T0, **kw):
     return run_settlement(conn, SettlementParams(buckets=list(buckets), scope_end=scope_end, **kw))
 
 
+def ran_at(conn, batch_id, when):
+    """Fixtures live at T0; make the batch look like it ran then (the gate anchors history on started_at)."""
+    conn.execute("UPDATE settlement_batches SET started_at = %s WHERE batch_id = %s", (when, batch_id))
+
+
 def canary(conn, scope_end=T0, batch_id="b-1", run_id="s-1"):
     shadow = settle(conn, [0], scope_end, dry_run=True, run_id=run_id)
     cand = settle(conn, [0], scope_end, track="canary", payout_status="pending", batch_id=batch_id)
+    ran_at(conn, batch_id, scope_end + timedelta(seconds=15))
     return shadow, cand
 
 
@@ -237,12 +243,16 @@ def test_gate_catches_scope_slip_that_self_checks_miss(conn):
     assert cand["records_expected"] == cand["records_processed"] == 0  # self-checks are happy
     conn.execute("UPDATE settlement_batches SET scope_end = %s, scope_start = %s WHERE batch_id='b-tz'",
                  (slipped, slipped - timedelta(minutes=60)))
+    ran_at(conn, "b-tz", T0 + timedelta(seconds=15))  # it really ran now, it only *looked* 5.5 h back
     reconcile_batch(conn, "b-tz", 2)
     summary = gate.run_gate(conn, "b-tz", "s-tz", recon_timeout_s=0)
     assert shadow["records_processed"] == 5
     assert summary["verdict"] == "fail"
     assert "shadow_diff" in summary["failed_checks"]
     assert not {"count", "amount", "checksum", "duplicates"} & set(summary["failed_checks"])
+    # the baseline judges the window the batch ran in, not the slipped scope it reported
+    vb = summary["checks"]["volume_baseline"]
+    assert vb["status"] == "flag" and vb["value"] == 0 and vb["anchor"] == "2026-01-15T10:00:00Z"
 
 
 def test_gate_baseline_flag_needs_approval_then_resolve(conn):

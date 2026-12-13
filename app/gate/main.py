@@ -20,7 +20,7 @@ from datetime import timedelta
 import psycopg
 from psycopg.types.json import Jsonb
 
-from app.common import config, db
+from app.common import config, db, windows
 from app.common.logging import log
 from app.gate import baseline, checks
 
@@ -143,8 +143,12 @@ def run_gate(conn: psycopg.Connection, batch_id: str, shadow_run_id: str | None 
     all_checks["recon"] = checks.recon_check(recon)
     diffs = shadow_diff(conn, batch_id, shadow_run_id) if shadow_run_id else None
     all_checks["shadow_diff"] = checks.shadow_check(diffs, allow_diff)
+    # Anchor the history on when the batch actually ran (database clock), never on the scope the candidate
+    # reports: a candidate that looks at the wrong time range must not also pick its own comparison window.
+    anchor = windows.floor_to_window(batch["started_at"], minutes)
     vb = baseline.evaluate(int(result.get("records_expected") or 0),
-                           window_history(conn, list(batch["buckets"]), batch["scope_end"], minutes))
+                           window_history(conn, list(batch["buckets"]), anchor, minutes))
+    vb["anchor"] = windows.iso_z(anchor)
     if shadow_run_id:
         vb["shadow_value"] = shadow_txn_count(conn, shadow_run_id)
     all_checks["volume_baseline"] = vb

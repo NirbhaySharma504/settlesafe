@@ -1,0 +1,50 @@
+{
+  "version": "risk_lr_v1",
+  "trained_at": "2026-12-13T18:32:05Z",
+  "data": {
+    "rows": 106674,
+    "train": 85339,
+    "test": 21335,
+    "buggy_rate_train": 0.29,
+    "buggy_rate_test": 0.1635,
+    "split": "time-ordered 80/20 by author_date",
+    "test_from": "2017-10-06"
+  },
+  "lr": {
+    "auc": 0.8008,
+    "brier": 0.1351,
+    "recall_at_20pct_effort": 0.5228,
+    "tier_shares": {
+      "low": 0.5722,
+      "medium": 0.3681,
+      "high": 0.0597
+    }
+  },
+  "hgb": {
+    "auc": 0.8118,
+    "brier": 0.1355,
+    "recall_at_20pct_effort": 0.532
+  },
+  "random_baseline": {
+    "auc": 0.5,
+    "recall_at_20pct_effort": 0.2
+  },
+  "coefficients": {
+    "la": 0.9431,
+    "ld": 0.1813,
+    "nf": -0.0326,
+    "nd": -0.088,
+    "ns": 0.2407,
+    "ent": -0.0023,
+    "ndev": -0.175,
+    "age": 0.1244,
+    "nuc": 0.436,
+    "aexp": -0.0554
+  },
+  "thresholds": {
+    "low": 0.3,
+    "high": 0.7
+  },
+  "deployed": "lr",
+  "deploy_reason": "LR deployed (explainable); HGB is within 0.03 AUC"
+}

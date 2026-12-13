@@ -37,16 +37,31 @@ Figure: `docs/figures/risk_effort_curve.png`. Tier shares on the test split: low
 - The ApacheJIT prior does not transfer to one-line mutants.
 - The corpus confounds diff shape with the label, so the project model is served as `max(JIT, project)`: it can only raise risk.
 
-## E3: Does adaptive testing save time? *(pending: `collect_results` → `docs/results/e3_builds.json`)*
+## E3: Does adaptive testing save time?
+Source: `docs/results/e3_builds.json`, 32 `ci.build` events (`settlesafe-main` #2–#34).
+
+| Plan | Builds | Tests run / total (mean) | Notes |
+|---|---|---|---|
+| Full suite (high tier, or shared code changed: `app/common`, `ci/`, requirements) | 22 | 100% | 6 of these failed: tests, gate, API canary |
+| Import-graph heuristic (base) | 6 | 77% (range 25–97%) | #23 ran 58/231 tests |
+| Test-failure model (ml-service) | 2 | 85% (212/249) | #32, #33 low tier |
+
+Findings:
+- Most builds took the full suite because tonight's commits mostly touched shared code (`ci/`, `app/common`). The
+  policy forces the full suite there, by design.
+- The suite is small (about 30 s of test time), so the absolute saving per build is seconds. The value is the policy
+  shape: risk decides the budget, and the safety tests always run.
+- The nightly full run (`settlesafe-nightly` #1) found **0 misses**: no failing test was ever skipped by a plan.
+- Offline, the model's ranking reaches the first failing test far earlier than random (E6).
 
 ## E4: Does the API scale? *(pending: RATE=400 for 5 min after E1)*
 
-## E5: Zero downtime? *(pending: `docs/results/e5_deploys.json`)*
-Spot checks:
-- build #20: 974 probes, 0 errors
-- build #26: 2,584 / 0
-- build #31: 1,043 / 0
-- build #32: 119 / 0
+## E5: Zero downtime?
+Source: `docs/results/e5_deploys.json`. The prober polls `/version` through the Service during every rollout.
+
+| Deploys with probes | Probes | Errors (non-2xx + connection) |
+|---|---|---|
+| 26 | 12,699 | **0** |
 
 ## E6: Test selection on held-out mutants
 Data:

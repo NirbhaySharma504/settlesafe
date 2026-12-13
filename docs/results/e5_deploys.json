@@ -1,0 +1,234 @@
+[
+  {
+    "build_number": 2,
+    "tier": null,
+    "verdict": "pass",
+    "probes": 121,
+    "errors": 0,
+    "duration_s": 12.2
+  },
+  {
+    "build_number": 3,
+    "tier": null,
+    "verdict": "pass",
+    "probes": 119,
+    "errors": 0,
+    "duration_s": 12.0
+  },
+  {
+    "build_number": 4,
+    "tier": null,
+    "verdict": "pass",
+    "probes": 125,
+    "errors": 0,
+    "duration_s": 12.6
+  },
+  {
+    "build_number": 5,
+    "tier": null,
+    "verdict": "pass",
+    "probes": 125,
+    "errors": 0,
+    "duration_s": 12.7
+  },
+  {
+    "build_number": "6",
+    "tier": null,
+    "verdict": "pass",
+    "probes": 122,
+    "errors": 0,
+    "duration_s": 12.3
+  },
+  {
+    "build_number": "7",
+    "tier": null,
+    "verdict": "pass",
+    "probes": 117,
+    "errors": 0,
+    "duration_s": 11.8
+  },
+  {
+    "build_number": "8",
+    "tier": null,
+    "verdict": "pass",
+    "probes": 123,
+    "errors": 0,
+    "duration_s": 12.4
+  },
+  {
+    "build_number": "9",
+    "tier": null,
+    "verdict": "pass",
+    "probes": 129,
+    "errors": 0,
+    "duration_s": 13.1
+  },
+  {
+    "build_number": "10",
+    "tier": "medium",
+    "verdict": "fail",
+    "probes": 129,
+    "errors": 0,
+    "duration_s": 13.1
+  },
+  {
+    "build_number": "11",
+    "tier": "medium",
+    "verdict": "fail",
+    "probes": 129,
+    "errors": 0,
+    "duration_s": 13.1
+  },
+  {
+    "build_number": "12",
+    "tier": "medium",
+    "verdict": "pass",
+    "probes": 119,
+    "errors": 0,
+    "duration_s": 12
+  },
+  {
+    "build_number": "13",
+    "tier": "medium",
+    "verdict": "pass",
+    "probes": 127,
+    "errors": 0,
+    "duration_s": 12.9
+  },
+  {
+    "build_number": "14",
+    "tier": "low",
+    "verdict": "pass",
+    "probes": 124,
+    "errors": 0,
+    "duration_s": 12.6
+  },
+  {
+    "build_number": "15",
+    "tier": "high",
+    "verdict": "fail",
+    "probes": null,
+    "errors": null,
+    "duration_s": null
+  },
+  {
+    "build_number": "16",
+    "tier": "high",
+    "verdict": "fail",
+    "probes": null,
+    "errors": null,
+    "duration_s": null
+  },
+  {
+    "build_number": "17",
+    "tier": "medium",
+    "verdict": "pass",
+    "probes": 125,
+    "errors": 0,
+    "duration_s": 12.7
+  },
+  {
+    "build_number": "18",
+    "tier": "high",
+    "verdict": "fail",
+    "probes": null,
+    "errors": null,
+    "duration_s": null
+  },
+  {
+    "build_number": "19",
+    "tier": "medium",
+    "verdict": "pass",
+    "probes": 125,
+    "errors": 0,
+    "duration_s": 12.6
+  },
+  {
+    "build_number": "20",
+    "tier": "medium",
+    "verdict": "pass",
+    "probes": 974,
+    "errors": 0,
+    "duration_s": 98.8
+  },
+  {
+    "build_number": "21",
+    "tier": "low",
+    "verdict": "pass",
+    "probes": 126,
+    "errors": 0,
+    "duration_s": 12.7
+  },
+  {
+    "build_number": "22",
+    "tier": "medium",
+    "verdict": "fail",
+    "probes": 1407,
+    "errors": 0,
+    "duration_s": 143.9
+  },
+  {
+    "build_number": "23",
+    "tier": "medium",
+    "verdict": "fail",
+    "probes": 1404,
+    "errors": 0,
+    "duration_s": 143.8
+  },
+  {
+    "build_number": "24",
+    "tier": "medium",
+    "verdict": "pass",
+    "probes": 986,
+    "errors": 0,
+    "duration_s": 101.4
+  },
+  {
+    "build_number": "25",
+    "tier": "low",
+    "verdict": "pass",
+    "probes": 137,
+    "errors": 0,
+    "duration_s": 14.1
+  },
+  {
+    "build_number": "26",
+    "tier": "high",
+    "verdict": "fail",
+    "probes": 2584,
+    "errors": 0,
+    "duration_s": 265
+  },
+  {
+    "build_number": "27",
+    "tier": "high",
+    "verdict": "pass",
+    "probes": 2164,
+    "errors": 0,
+    "duration_s": 220.9
+  },
+  {
+    "build_number": "28",
+    "tier": "medium",
+    "verdict": "fail",
+    "probes": 816,
+    "errors": 0,
+    "duration_s": 83.7
+  },
+  {
+    "build_number": "32",
+    "tier": "low",
+    "verdict": "pass",
+    "probes": 119,
+    "errors": 0,
+    "duration_s": 12.1
+  },
+  {
+    "build_number": "33",
+    "tier": "low",
+    "verdict": "pass",
+    "probes": 123,
+    "errors": 0,
+    "duration_s": 12.5
+  }
+]

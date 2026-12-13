@@ -1,0 +1,226 @@
+{
+  "skip-half": {
+    "runs": 2,
+    "caught": 2,
+    "voided": 2,
+    "released": 0,
+    "layers": {
+      "count": 2,
+      "amount": 2,
+      "checksum": 2,
+      "recon": 2,
+      "shadow_diff": 2
+    },
+    "job_complete": 2,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      84,
+      96
+    ]
+  },
+  "rounding-drift": {
+    "runs": 2,
+    "caught": 2,
+    "voided": 2,
+    "released": 0,
+    "layers": {
+      "recon": 2,
+      "shadow_diff": 2,
+      "volume_baseline": 1
+    },
+    "job_complete": 2,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      215,
+      101
+    ]
+  },
+  "timezone-slip": {
+    "runs": 2,
+    "caught": 2,
+    "voided": 2,
+    "released": 0,
+    "layers": {
+      "shadow_diff": 2,
+      "volume_baseline": 1
+    },
+    "job_complete": 2,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      85,
+      119
+    ]
+  },
+  "clean": {
+    "runs": 1,
+    "caught": 0,
+    "voided": 0,
+    "released": 1,
+    "layers": {},
+    "job_complete": 1,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      95
+    ]
+  },
+  "dup-on-retry": {
+    "runs": 1,
+    "caught": 1,
+    "voided": 1,
+    "released": 0,
+    "layers": {
+      "duplicates": 1,
+      "recon": 1,
+      "shadow_diff": 1
+    },
+    "job_complete": 1,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      152
+    ]
+  },
+  "open-window": {
+    "runs": 1,
+    "caught": 1,
+    "voided": 1,
+    "released": 0,
+    "layers": {
+      "shadow_diff": 1,
+      "volume_baseline": 1
+    },
+    "job_complete": 1,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      185
+    ]
+  },
+  "mut-0011": {
+    "runs": 1,
+    "caught": 1,
+    "voided": 1,
+    "released": 0,
+    "layers": {
+      "count": 1,
+      "amount": 1,
+      "checksum": 1,
+      "recon": 1,
+      "shadow_diff": 1
+    },
+    "job_complete": 1,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      68
+    ]
+  },
+  "mut-0033": {
+    "runs": 1,
+    "caught": 1,
+    "voided": 1,
+    "released": 0,
+    "layers": {
+      "count": 1,
+      "amount": 1,
+      "checksum": 1,
+      "recon": 1,
+      "shadow_diff": 1
+    },
+    "job_complete": 1,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      89
+    ]
+  },
+  "mut-0047": {
+    "runs": 1,
+    "caught": 1,
+    "voided": 1,
+    "released": 0,
+    "layers": {
+      "count": 1,
+      "amount": 1,
+      "checksum": 1,
+      "recon": 1,
+      "shadow_diff": 1,
+      "volume_baseline": 1
+    },
+    "job_complete": 1,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      90
+    ]
+  },
+  "mut-0005": {
+    "runs": 1,
+    "caught": 1,
+    "voided": 0,
+    "released": 0,
+    "layers": {},
+    "job_complete": 0,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      94
+    ]
+  },
+  "mut-0012": {
+    "runs": 1,
+    "caught": 1,
+    "voided": 0,
+    "released": 0,
+    "layers": {},
+    "job_complete": 0,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      104
+    ]
+  },
+  "mut-0016": {
+    "runs": 1,
+    "caught": 1,
+    "voided": 0,
+    "released": 0,
+    "layers": {},
+    "job_complete": 0,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      96
+    ]
+  },
+  "mut-0037": {
+    "runs": 1,
+    "caught": 1,
+    "voided": 0,
+    "released": 0,
+    "layers": {},
+    "job_complete": 0,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      75
+    ]
+  },
+  "mut-0085": {
+    "runs": 1,
+    "caught": 0,
+    "voided": 0,
+    "released": 1,
+    "layers": {},
+    "job_complete": 0,
+    "dups": 0,
+    "bucket0_left": 0,
+    "seconds": [
+      88
+    ]
+  }
+}

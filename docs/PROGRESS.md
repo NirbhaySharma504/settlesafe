@@ -161,8 +161,11 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
     at 10% of tests: 0.83 / 0.83 / 0.51 / 0.38; at 30%: 1.00 / 1.00 / 0.76 / 0.77.
   - **E7** (8 silent mutants, `fault_experiment.sh 1 mut-…`, TAG e7): the 3 non-crashing ones (mut-0011, -0033,
     -0047) → canary Job **Complete**, gate FAIL [count, amount, checksum, recon, shadow_diff (+volume_baseline for
-    0047)], voided, 0 live duplicates, bucket 0 settled once. The 5 crashing ones → Job Failed (a standard canary sees
-    these too), bucket 0 re-settled by stable. Results in `/opt/settlesafe/reports/fault_experiment.jsonl` on the VM.
+    0047)], voided, 0 live duplicates, bucket 0 settled once. 4 of the 5 crashing ones → Job Failed before finishing (a standard canary sees these too), bucket 0
+    re-settled by stable. **mut-0085** (`return 0`→`return 1` at the end of `main()`) settled correctly (249/249,
+    money verified, payouts released) but exited 1 → Job Failed, and the canary *passed*: a bug in the canary script
+    (it judged only the money). Fixed: a failed candidate Job is always `candidate_job_failed` → release stopped
+    (verified money stays released; held money is rejected + re-settled). Results in `/opt/settlesafe/reports/fault_experiment.jsonl` on the VM.
 
 ## B7 Evaluate + report + record (5 h, reserved)
 - [~] E1–E5 (+ E6/E7 if landed) → `docs/results.md`

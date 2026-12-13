@@ -89,7 +89,7 @@ for n in $(seq "$START" "$((START + RUNS - 1))"); do
     RESULTS=$(jq -c --arg b "$BATCH_ID" '. + [{batch_id:$b, verdict:"fail", failed_checks:["shadow_run"]}]' <<<"$RESULTS"); break; fi
 
   IMAGE=$CANDIDATE; NAME="settlement-canary-$BUILD-$n"; apply_job settlement-canary.yaml
-  st=$(wait_job "$NAME" 240); log "canary $NAME: $st"
+  st=$(wait_job "$NAME" 240); log "canary $NAME: $st"; CANARY_ST=$st
   kubectl -n "$NS" get job "$NAME" >&2     # Kubernetes' view: Completed even when the money is wrong
 
   IMAGE=$JUDGE; NAME="recon-$BUILD-$n"; apply_job recon-once.yaml
@@ -104,6 +104,19 @@ for n in $(seq "$START" "$((START + RUNS - 1))"); do
   RESULTS=$(jq -c --arg b "$BATCH_ID" --arg v "$verdict" --argjson f "$failed" --arg c "$code" \
     '. + [{batch_id:$b, verdict:$v, failed_checks:$f, gate_exit:($c|tonumber? // 1)}]' <<<"$RESULTS")
 
+  # A candidate whose Job failed is never promoted, even when the money it wrote is right (e.g. it settles
+  # correctly but exits non-zero: every stable run would then "fail"). Verified-and-released money stands.
+  if [ "$CANARY_ST" != complete ]; then
+    RESULTS=$(jq -c '.[-1].failed_checks += ["candidate_job_failed"] | .[-1].verdict = "fail"' <<<"$RESULTS")
+    if [ "$code" = 3 ]; then
+      log "candidate Job failed and the gate holds the payouts: rejecting them"
+      ci/scripts/resolve_gate.sh "$JUDGE" "$BATCH_ID" reject "$BUILD" >&2 || true; code=1
+    elif [ "$code" = 0 ]; then
+      FINAL=1; FINAL_VERDICT=fail
+      log "candidate Job failed: its payouts were verified by the gate and released, but the release stops here"
+      break
+    fi
+  fi
   if [ "$code" = 0 ]; then continue; fi
   if [ "$code" = 3 ]; then FINAL=3; FINAL_VERDICT=needs_approval; break; fi
   FINAL=1; FINAL_VERDICT=fail

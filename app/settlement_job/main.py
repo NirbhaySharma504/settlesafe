@@ -149,7 +149,7 @@ def fetch_pages(conn: psycopg.Connection, p: SettlementParams) -> Iterator[list[
         if not rows:
             return
         yield rows
-        if len(rows) < p.page_size:  # a short page is the last page
+        if len(rows) <= p.page_size:  # a short page is the last page
             return
         after = rows[-1]["txn_id"]
 

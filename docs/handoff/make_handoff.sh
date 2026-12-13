@@ -8,7 +8,8 @@ N=${1:?50|80|95}; NOTE=${2:-}
 OUT=docs/handoff/HANDOFF-$N.md
 live=$(ssh -o ClearAllForwardings=yes -o ConnectTimeout=10 ss 'bash -s' <<'REMOTE' 2>/dev/null || echo "(VM unreachable)"
 echo "VM time: $(date)"; uptime
-kubectl get pods -A --no-headers | awk '{print $1, $2, $4}' | sort | uniq | head -40
+kubectl get deploy,sts,ds,cronjob,hpa -A --no-headers 2>/dev/null | awk '{print $1, $2, $3, $4}'
+echo "non-Running pods (excluding finished Jobs):"; kubectl get pods -A --no-headers | grep -vE "Running|Completed|Error" || echo none
 echo "Vault sealed: $(curl -s localhost:30820/v1/sys/seal-status | jq -r .sealed)"
 echo "ml-service: $(curl -s localhost:30090/model-info | jq -c '{testsel:.testsel.version, risk:.risk.version, project:.risk.project.version}')"
 P=$(sudo grep ^JENKINS_ADMIN_PASSWORD= /etc/default/jenkins-casc | cut -d= -f2-)

@@ -1,0 +1,87 @@
+# Filebeat ships container stdout (JSON lines) of the settlesafe and ml namespaces to Logstash on the node.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: filebeat, namespace: observability }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: filebeat }
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, pods, nodes]
+    verbs: [get, watch, list]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: filebeat }
+subjects: [{ kind: ServiceAccount, name: filebeat, namespace: observability }]
+roleRef: { kind: ClusterRole, name: filebeat, apiGroup: rbac.authorization.k8s.io }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: filebeat-config, namespace: observability }
+data:
+  filebeat.yml: |
+    filebeat.inputs:
+      - type: filestream
+        id: settlesafe-containers
+        prospector.scanner.symlinks: true
+        paths:
+          - /var/log/containers/*_settlesafe_*.log
+          - /var/log/containers/*_ml_*.log
+        parsers:
+          - container: { stream: all, format: auto }
+        processors:
+          - add_kubernetes_metadata:
+              host: ${NODE_NAME}
+              matchers:
+                - logs_path: { logs_path: "/var/log/containers/" }
+          - drop_fields:
+              ignore_missing: true
+              fields: [agent.ephemeral_id, agent.id, ecs, input, log.offset,
+                       kubernetes.node.labels, kubernetes.namespace_labels, kubernetes.labels.controller-uid,
+                       kubernetes.labels.batch_kubernetes_io/controller-uid]
+    output.logstash:
+      hosts: ["${NODE_IP}:5044"]
+    logging.level: warning
+    logging.metrics.enabled: false
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: filebeat, namespace: observability, labels: { app: filebeat } }
+spec:
+  selector: { matchLabels: { app: filebeat } }
+  template:
+    metadata: { labels: { app: filebeat } }
+    spec:
+      serviceAccountName: filebeat
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: filebeat
+          image: docker.elastic.co/beats/filebeat:8.15.3
+          args: ["-c", "/etc/filebeat.yml", "-e"]
+          env:
+            - name: NODE_NAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+            - name: NODE_IP
+              valueFrom: { fieldRef: { fieldPath: status.hostIP } }
+          securityContext: { runAsUser: 0 }
+          resources:
+            requests: { cpu: 50m, memory: 100Mi }
+            limits: { memory: 300Mi }
+          volumeMounts:
+            - { name: config, mountPath: /etc/filebeat.yml, subPath: filebeat.yml, readOnly: true }
+            - { name: data, mountPath: /usr/share/filebeat/data }
+            - { name: varlogcontainers, mountPath: /var/log/containers, readOnly: true }
+            - { name: varlogpods, mountPath: /var/log/pods, readOnly: true }
+      volumes:
+        - { name: config, configMap: { name: filebeat-config, defaultMode: 0640 } }
+        - { name: data, hostPath: { path: /var/lib/filebeat-data, type: DirectoryOrCreate } }
+        - { name: varlogcontainers, hostPath: { path: /var/log/containers } }
+        - { name: varlogpods, hostPath: { path: /var/log/pods } }

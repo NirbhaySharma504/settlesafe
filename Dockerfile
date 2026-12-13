@@ -8,7 +8,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /srv
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+# OpenSSL 3.5's post-quantum key share makes the TLS ClientHello large; from the Azure VM those handshakes
+# to PyPI's CDN time out. Classic curves are used for this download step only (the app makes no TLS calls).
+RUN printf 'openssl_conf = init\n[init]\nssl_conf = ssl\n[ssl]\nsystem_default = sys\n[sys]\nGroups = X25519:P-256:P-384\n' \
+      > /tmp/openssl-classic.cnf \
+ && OPENSSL_CONF=/tmp/openssl-classic.cnf pip install -r requirements.txt \
+ && rm /tmp/openssl-classic.cnf
 
 COPY app ./app
 

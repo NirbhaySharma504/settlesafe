@@ -76,7 +76,22 @@ async def _one(client: httpx.AsyncClient, payload: dict, stats: Stats, sem: asyn
             stats.add("conn_errors")
 
 
-async def run(rate: float, concurrency: int, api_url: str, duration: float = 0.0, seed: int | None = None) -> Stats:
+async def wait_until_ready(client: httpx.AsyncClient, max_wait_s: float = 120.0, poll_s: float = 1.0) -> bool:
+    """Do not count a cold start as errors: wait for the API's /health before sending traffic."""
+    deadline = time.monotonic() + max_wait_s
+    while time.monotonic() < deadline:
+        try:
+            if (await client.get("/health")).status_code == 200:
+                return True
+        except httpx.HTTPError:
+            pass
+        await asyncio.sleep(poll_s)
+    log("gen.summary", "API not ready; starting anyway", level="warning")
+    return False
+
+
+async def run(rate: float, concurrency: int, api_url: str, duration: float = 0.0, seed: int | None = None,
+              ready_wait_s: float = 120.0) -> Stats:
     rng = random.Random(seed)
     merchants = merchant_ids()
     stats = Stats()
@@ -85,6 +100,8 @@ async def run(rate: float, concurrency: int, api_url: str, duration: float = 0.0
     timeout = httpx.Timeout(5.0, connect=3.0)
     limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
     async with httpx.AsyncClient(base_url=api_url, timeout=timeout, limits=limits) as client:
+        if ready_wait_s > 0:
+            await wait_until_ready(client, ready_wait_s)
         start = next_send = last_summary = time.monotonic()
         tasks: set[asyncio.Task] = set()
         while duration <= 0 or time.monotonic() - start < duration:

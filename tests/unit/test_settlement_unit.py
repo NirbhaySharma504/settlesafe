@@ -69,3 +69,25 @@ def test_generator_payload_is_valid():
 def test_p95():
     assert p95([]) is None
     assert p95([float(i) for i in range(1, 101)]) == 96.0
+
+
+def test_generator_waits_for_health_then_gives_up():
+    import asyncio
+
+    import httpx
+
+    from app.txn_generator.main import wait_until_ready
+
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        return httpx.Response(200 if calls["n"] >= 3 else 503)
+
+    async def go(max_wait):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://api") as c:
+            return await wait_until_ready(c, max_wait_s=max_wait, poll_s=0.01)
+
+    assert asyncio.run(go(5)) is True and calls["n"] == 3
+    calls["n"] = -1000
+    assert asyncio.run(go(0.05)) is False

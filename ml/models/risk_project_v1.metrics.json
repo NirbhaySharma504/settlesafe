@@ -1,0 +1,15 @@
+{
+  "version": "risk_project_v1",
+  "trained_at": "2026-12-13T20:23:27Z",
+  "rows": 346,
+  "bad": 196,
+  "good": 150,
+  "cv": "GroupKFold by mutated file",
+  "lr": {
+    "auc": 0.8662,
+    "brier": 0.1372
+  },
+  "jit_only": {
+    "auc": 0.3684
+  }
+}

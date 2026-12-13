@@ -1,0 +1,140 @@
+{
+  "total": {
+    "n": 439,
+    "tests_fail": 188,
+    "oracle_bad": 62,
+    "silent": 8,
+    "clean": 243,
+    "errors": 0
+  },
+  "by_operator": {
+    "mutant:arith_flip": {
+      "n": 32,
+      "tests_fail": 21,
+      "oracle_bad": 10,
+      "silent": 1,
+      "clean": 10,
+      "errors": 0
+    },
+    "mutant:compare_flip": {
+      "n": 46,
+      "tests_fail": 34,
+      "oracle_bad": 7,
+      "silent": 1,
+      "clean": 11,
+      "errors": 0
+    },
+    "mutant:drop_not": {
+      "n": 24,
+      "tests_fail": 22,
+      "oracle_bad": 6,
+      "silent": 0,
+      "clean": 2,
+      "errors": 0
+    },
+    "mutant:early_break": {
+      "n": 18,
+      "tests_fail": 11,
+      "oracle_bad": 4,
+      "silent": 1,
+      "clean": 6,
+      "errors": 0
+    },
+    "mutant:early_return": {
+      "n": 64,
+      "tests_fail": 57,
+      "oracle_bad": 18,
+      "silent": 1,
+      "clean": 6,
+      "errors": 0
+    },
+    "mutant:float_coerce": {
+      "n": 13,
+      "tests_fail": 5,
+      "oracle_bad": 4,
+      "silent": 2,
+      "clean": 6,
+      "errors": 0
+    },
+    "mutant:int_pm1": {
+      "n": 84,
+      "tests_fail": 33,
+      "oracle_bad": 11,
+      "silent": 2,
+      "clean": 49,
+      "errors": 0
+    },
+    "mutant:sql_clause": {
+      "n": 8,
+      "tests_fail": 5,
+      "oracle_bad": 2,
+      "silent": 0,
+      "clean": 3,
+      "errors": 0
+    },
+    "refactor:add_comment": {
+      "n": 22,
+      "tests_fail": 0,
+      "oracle_bad": 0,
+      "silent": 0,
+      "clean": 22,
+      "errors": 0
+    },
+    "refactor:add_docstring": {
+      "n": 24,
+      "tests_fail": 0,
+      "oracle_bad": 0,
+      "silent": 0,
+      "clean": 24,
+      "errors": 0
+    },
+    "refactor:add_log_line": {
+      "n": 18,
+      "tests_fail": 0,
+      "oracle_bad": 0,
+      "silent": 0,
+      "clean": 18,
+      "errors": 0
+    },
+    "refactor:add_test": {
+      "n": 10,
+      "tests_fail": 0,
+      "oracle_bad": 0,
+      "silent": 0,
+      "clean": 10,
+      "errors": 0
+    },
+    "refactor:banner_edit": {
+      "n": 3,
+      "tests_fail": 0,
+      "oracle_bad": 0,
+      "silent": 0,
+      "clean": 3,
+      "errors": 0
+    },
+    "refactor:extract_constant": {
+      "n": 27,
+      "tests_fail": 0,
+      "oracle_bad": 0,
+      "silent": 0,
+      "clean": 27,
+      "errors": 0
+    },
+    "refactor:rename_local": {
+      "n": 26,
+      "tests_fail": 0,
+      "oracle_bad": 0,
+      "silent": 0,
+      "clean": 26,
+      "errors": 0
+    },
+    "refactor:reorder_imports": {
+      "n": 20,
+      "tests_fail": 0,
+      "oracle_bad": 0,
+      "silent": 0,
+      "clean": 20,
+      "errors": 0
+    }
+  }
+}

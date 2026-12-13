@@ -1,0 +1,28 @@
+kind:operator                       n  tests✗  oracle✗  silent  clean  err
+mutant:arith_flip                  32      21       10       1     10    0
+mutant:compare_flip                46      34        7       1     11    0
+mutant:drop_not                    24      22        6       0      2    0
+mutant:early_break                 18      11        4       1      6    0
+mutant:early_return                64      57       18       1      6    0
+mutant:float_coerce                13       5        4       2      6    0
+mutant:int_pm1                     84      33       11       2     49    0
+mutant:sql_clause                   8       5        2       0      3    0
+refactor:add_comment               22       0        0       0     22    0
+refactor:add_docstring             24       0        0       0     24    0
+refactor:add_log_line              18       0        0       0     18    0
+refactor:add_test                  10       0        0       0     10    0
+refactor:banner_edit                3       0        0       0      3    0
+refactor:extract_constant          27       0        0       0     27    0
+refactor:rename_local              26       0        0       0     26    0
+refactor:reorder_imports           20       0        0       0     20    0
+TOTAL                             439     188       62       8    243    0
+
+Silent (all tests pass, payouts differ from clean main on the oracle dataset):
+  mut-0005  float_coerce  app/settlement_job/main.py:297  money operand coerced to float  crashed=True
+  mut-0011  early_break   app/settlement_job/main.py:142  loop stops after its first iteration  crashed=False
+  mut-0012  early_return  app/settlement_job/main.py:303  params_from_env returns after its first statement  crashed=True
+  mut-0016  arith_flip    app/settlement_job/main.py:298  - -> +  crashed=True
+  mut-0033  compare_flip  app/settlement_job/main.py:152  < -> <=  crashed=False
+  mut-0037  float_coerce  app/settlement_job/main.py:298  money operand coerced to float  crashed=True
+  mut-0047  int_pm1       app/settlement_job/main.py:154  1 -> 0  crashed=False
+  mut-0085  int_pm1       app/settlement_job/main.py:334  0 -> 1  crashed=True

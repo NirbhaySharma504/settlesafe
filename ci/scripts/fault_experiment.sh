@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # E1 fault experiment (PLAN §8): run the settlement canary against fault images and clean controls.
 #   ci/scripts/fault_experiment.sh [REPEATS] [BRANCH...]      (default: 1 x skip-half rounding-drift timezone-slip clean)
+# A name like mut-0011 is a mutation-corpus candidate (E7): rebuilt from MUT_REPO's candidates/corpus files.
 # Each fault branch is built into a local image and imported into k3s (no registry push). "clean" uses the image
 # that is live now. After each run the script checks the money with SQL: no live duplicate payouts, and no bucket-0
 # transaction of the canary scope left unsettled (i.e. bucket 0 settled exactly once). Results: reports/fault_experiment.jsonl
@@ -15,6 +16,17 @@ psql_q() { kubectl -n "$NS" exec postgres-0 -c postgres -- psql -U postgres -d s
 image_for() {
   local b=$1
   if [ "$b" = clean ]; then kubectl -n "$NS" get cronjob settlement-stable -o jsonpath='{..containers[0].image}'; return; fi
+  if [[ "$b" == mut-* || "$b" == ref-* ]]; then
+    local mr=${MUT_REPO:-/opt/settlesafe-data/mutation-repo} img="settlesafe-fault:$b"
+    if ! sudo k3s ctr images ls -q | grep -q "$img\$"; then
+      local wt; wt=$(mktemp -u -d)
+      (cd "$mr" && "${PY:-python3}" -m ml.mutation.materialize --id "$b" --dest "$wt" --repo "$mr") >/dev/null || return 1
+      docker build -q -t "$img" --build-arg GIT_SHA="$b" --build-arg BUILD_NUMBER="mutant" --build-arg IMAGE_TAG="$b" "$wt" >/dev/null
+      (cd "$mr" && git worktree remove --force "$wt")
+      docker save "$img" | sudo k3s ctr images import - >/dev/null
+    fi
+    echo "$img"; return
+  fi
   git fetch -q origin "faults/$b" || return 1
   local sha; sha=$(git rev-parse --short=7 "origin/faults/$b")
   local img="settlesafe-fault:$b-$sha"

@@ -144,3 +144,21 @@ def test_summary_counts():
     a = s["by_operator"]["mutant:a"]
     assert (a["n"], a["silent"], a["tests_fail"], a["errors"]) == (3, 1, 1, 1)
     assert s["by_operator"]["refactor:b"]["clean"] == 1 and s["total"]["n"] == 4
+
+
+def test_materialize_is_deterministic(tmp_path):
+    import subprocess
+
+    from ml.mutation.materialize import materialize
+    repo = tmp_path / "r"
+    repo.mkdir()
+    (repo / "m.py").write_text("def f(a, b):\n    return a < b\n")
+    for cmd in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"]):
+        subprocess.run(["git", *cmd], cwd=repo, check=True)
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+    src = (repo / "m.py").read_text()
+    i = src.index("<")
+    cand = {"id": "mut-x", "kind": "mutant", "operator": "compare_flip", "file": "m.py", "line": 2,
+            "description": "< → <=", "edits": [{"start": i, "end": i + 1, "text": "<="}]}
+    materialize(cand, base, tmp_path / "w1", repo)
+    assert (tmp_path / "w1" / "m.py").read_text() == "def f(a, b):\n    return a <= b\n"

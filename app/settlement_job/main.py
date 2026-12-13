@@ -179,7 +179,10 @@ def _create_batch(conn: psycopg.Connection, p: SettlementParams) -> None:
 
 def _settle_group(conn: psycopg.Connection, p: SettlementParams, g: _Group) -> bool:
     """Write one payout and mark its transactions atomically. False if it was skipped."""
-    gross, fee, net = money.split(g.gross)
+    # MDR is charged on each transaction as it is captured, then summed for the payout.
+    gross = g.gross
+    fee = sum(money.fee_for(a) for a in g.amounts)
+    net = gross - fee
     try:
         with conn.transaction():
             row = conn.execute(
@@ -207,7 +210,10 @@ def _settle_group(conn: psycopg.Connection, p: SettlementParams, g: _Group) -> b
 
 
 def _write_shadow(conn: psycopg.Connection, p: SettlementParams, g: _Group) -> None:
-    gross, fee, net = money.split(g.gross)
+    # MDR is charged on each transaction as it is captured, then summed for the payout.
+    gross = g.gross
+    fee = sum(money.fee_for(a) for a in g.amounts)
+    net = gross - fee
     conn.execute(
         """INSERT INTO shadow_payouts (run_id, merchant_id, window_start, window_end,
                                        txn_count, gross, fee, net)

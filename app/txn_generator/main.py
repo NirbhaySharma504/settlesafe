@@ -45,11 +45,13 @@ def p95(values: list[float]) -> float | None:
 
 class Stats:
     def __init__(self) -> None:
-        self.total = {"sent": 0, "ok": 0, "non_2xx": 0, "conn_errors": 0}
+        self.total = {"sent": 0, "ok": 0, "non_2xx": 0, "conn_errors": 0, "dropped": 0}
         self.reset()
 
     def reset(self) -> None:
-        self.window = {"sent": 0, "ok": 0, "non_2xx": 0, "conn_errors": 0}
+        # dropped = sends skipped because all `concurrency` requests were in flight (offered load above
+        # what the API absorbs). It is client-side backpressure, not an API error.
+        self.window = {"sent": 0, "ok": 0, "non_2xx": 0, "conn_errors": 0, "dropped": 0}
         self.latencies: list[float] = []
 
     def add(self, key: str, latency_ms: float | None = None) -> None:
@@ -109,9 +111,14 @@ async def run(rate: float, concurrency: int, api_url: str, duration: float = 0.0
             if now < next_send:
                 await asyncio.sleep(next_send - now)
             next_send += interval
-            task = asyncio.create_task(_one(client, random_payment(rng, merchants), stats, sem))
-            tasks.add(task)
-            task.add_done_callback(tasks.discard)
+            if now - next_send > 1.0:  # stalled (GC, CPU starvation): don't burst to catch up
+                next_send = now + interval
+            if len(tasks) >= concurrency:
+                stats.add("dropped")
+            else:
+                task = asyncio.create_task(_one(client, random_payment(rng, merchants), stats, sem))
+                tasks.add(task)
+                task.add_done_callback(tasks.discard)
             if time.monotonic() - last_summary >= SUMMARY_EVERY_S:
                 stats.emit(rate)
                 last_summary = time.monotonic()

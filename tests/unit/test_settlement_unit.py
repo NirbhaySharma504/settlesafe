@@ -91,3 +91,26 @@ def test_generator_waits_for_health_then_gives_up():
     assert asyncio.run(go(5)) is True and calls["n"] == 3
     calls["n"] = -1000
     assert asyncio.run(go(0.05)) is False
+
+
+def test_generator_sheds_load_instead_of_queueing(monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from app.txn_generator import main as gen
+
+    async def slow(request):
+        await asyncio.sleep(0.3)
+        return httpx.Response(201, json={})
+
+    real_client = httpx.AsyncClient
+
+    def client(**kw):
+        return real_client(transport=httpx.MockTransport(slow), **kw)
+
+    monkeypatch.setattr(gen.httpx, "AsyncClient", client)
+    monkeypatch.setattr(gen, "log", lambda *a, **k: None)
+    stats = asyncio.run(gen.run(rate=200, concurrency=5, api_url="http://api", duration=0.5, seed=1, ready_wait_s=0))
+    t = stats.total
+    assert t["dropped"] > 0 and t["sent"] <= 5 * 3 and t["ok"] == t["sent"] and t["conn_errors"] == 0

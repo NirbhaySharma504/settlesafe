@@ -47,3 +47,11 @@
   loop: [app-logs, settlement-results, recon-results, deploy-gate, ci-builds, ci-tests, deployments, ml]
   when: item not in (dv.json.data_view | map(attribute='id') | list)
   changed_when: true
+
+- name: Kibana dashboards (observability/kibana/dashboards.ndjson, overwrite = idempotent)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    curl -sf -X POST "{{ kibana_url }}/api/saved_objects/_import?overwrite=true" -H "kbn-xsrf: true" \
+      --form file=@{{ repo_dir }}/observability/kibana/dashboards.ndjson | jq -e '.success == true'
+  args: { executable: /bin/bash }
+  changed_when: false

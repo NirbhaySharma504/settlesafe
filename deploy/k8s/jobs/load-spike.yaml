@@ -1,0 +1,30 @@
+# Load spike for the HPA demo (PLAN §8 E4). envsubst: IMAGE, RATE, DURATION, NAME
+#   IMAGE=$(kubectl -n settlesafe get deploy txn-generator -o jsonpath='{..image}') RATE=400 DURATION=300 NAME=spike-1 \
+#     envsubst '$IMAGE $RATE $DURATION $NAME' < deploy/k8s/jobs/load-spike.yaml | kubectl apply -f -
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: load-${NAME}
+  namespace: settlesafe
+  labels: { app: load-spike }
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 1800
+  template:
+    metadata: { labels: { app: load-spike } }
+    spec:
+      serviceAccountName: settlesafe
+      restartPolicy: Never
+      containers:
+        - name: generator
+          image: ${IMAGE}
+          command: ["python", "-m", "app.txn_generator.main"]
+          env:
+            - { name: SERVICE_NAME, value: load-spike }
+            - { name: API_URL, value: "http://payments-api:8000" }
+            - { name: RATE, value: "${RATE}" }
+            - { name: CONCURRENCY, value: "150" }
+            - { name: DURATION, value: "${DURATION}" }
+          resources:
+            requests: { cpu: 200m, memory: 128Mi }
+            limits: { cpu: "1500m", memory: 512Mi }

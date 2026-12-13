@@ -62,8 +62,11 @@
       register: secret_apply
       changed_when: "'configured' in secret_apply.stdout or 'created' in secret_apply.stdout"
 
-- name: PostgreSQL
-  ansible.builtin.command: kubectl apply -f {{ k8s_base_dir }}/30-postgres.yaml
+- name: PostgreSQL (apply only on a real diff; StatefulSet apply always says "configured")
+  ansible.builtin.shell: |
+    f={{ k8s_base_dir }}/30-postgres.yaml
+    if kubectl diff -f "$f" >/dev/null 2>&1; then echo unchanged; else kubectl apply -f "$f"; fi
+  args: { executable: /bin/bash }
   environment: { KUBECONFIG: "{{ kubeconfig }}" }
   register: pg_apply
   changed_when: "'configured' in pg_apply.stdout or 'created' in pg_apply.stdout"

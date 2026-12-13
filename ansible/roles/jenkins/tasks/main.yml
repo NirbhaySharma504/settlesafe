@@ -127,11 +127,6 @@
         - "{{ repo_dir }}/requirements-dev.txt"
         - "{{ repo_dir }}/requirements-ml.txt"
 
-- name: No stray Docker Hub login left in Jenkins' home (credentials come from Vault per build)
-  ansible.builtin.file:
-    path: "{{ jenkins_home }}/.docker/config.json"
-    state: absent
-
 - name: Flush handlers (restart Jenkins now if needed)
   ansible.builtin.meta: flush_handlers
 

@@ -41,7 +41,8 @@ never change). **Never put secrets in git.** All values below are locations, not
   - For one-off commands while a tunnel is open: `ssh -o ClearAllForwardings=yes ss '...'`.
 - **k3s** (traefik disabled), Helm 3. Namespaces:
   - `settlesafe`: postgres StatefulSet, payments-api + HPA 2–6 @60% CPU, NodePort 30080, txn-generator, CronJobs `settlement-stable` (*/2) and `recon` (* * * * *), ConfigMaps `app-config` (TZ=IST-5:30) and `settlement-tracks` (stable_buckets 0-9)
-  - `vault`: dev mode, Helm chart 0.29.1 with injector, NodePort 30820
+  - `vault`: standalone, Helm chart 0.29.1 with injector, NodePort 30820
+  - `ml`: ml-service (NodePort 30090; `/risk`, `/select-tests`, `/model-info`, `/health`)
   - `observability`: Filebeat DaemonSet
 - **ELK 8.15.3:** Docker Compose project `elk` under `/opt/settlesafe/deploy/elk`.
   - ES :9200, security off, 1 GB heap.
@@ -54,7 +55,12 @@ never change). **Never put secrets in git.** All values below are locations, not
   - JCasC + job-dsl create job `settlesafe-main` (GitHub webhook + pollSCM H/5). CI venv: `/opt/settlesafe-ci/venv`.
   - Vault AppRole credential id `vault-approle` (role/secret ids in `/etc/default/jenkins-vault`).
   - POSTs to the Jenkins API need a crumb (`/crumbIssuer/api/json` + cookie jar).
-- **Vault (dev, in-memory).** After any Vault restart: `ansible-playbook -i ansible/inventory.ini ansible/site.yml --tags vault`.
+- **Vault (standalone since 2026-12-14 01:41 IST, D5).** File storage on a 1Gi PVC, 1-share init. Unseal key + root
+  token only in the Mac's gitignored `ansible/.secrets/vault-init.json`. After a VM/pod restart:
+  `ansible-playbook -i ansible/inventory.ini ansible/site.yml --tags unseal`. Fallback: `vault_mode: dev` in
+  `ansible/roles/vault/defaults/main.yml` (then revert the API annotations to KV).
+  - Database engine: role `settlesafe-app` → short-lived Postgres users (TTL 1h, max 24h) for payments-api and the
+    API canary (`database/creds/settlesafe-app`). Batch Jobs/CronJobs still read KV `secret/settlesafe/db`.
   - KV v2 paths: `secret/settlesafe/db` (username, password, dsn), `secret/settlesafe/pg-superuser`, `secret/ci/dockerhub` (username, token).
   - Policies (in `vault/policies/*.hcl`): settlesafe-app, settlesafe-migrate, postgres, jenkins.
   - Kubernetes auth roles for SAs settlesafe, settlesafe-migrate, postgres.
@@ -151,6 +157,23 @@ never change). **Never put secrets in git.** All values below are locations, not
   - `faults/open-window`: SCOPE_END taken as the window to settle *through* → scope one window too far.
   - Canary run started: `ci/scripts/fault_experiment.sh 1 dup-on-retry open-window`. Log: `/opt/settlesafe/reports/fx-run3.out`.
   - Expected: dup-on-retry → duplicates + shadow (+ recon); open-window → shadow + baseline.
+
+### Update 2026-12-14 ~01:55 IST
+- **D2:** corpus run restarted after a /tmp lock-file bug (first 114 rows invalid) and a worktree bug; ~391/439 done.
+  Summary at 379: tests catch 188/223 mutants, 8 silent (3 fully silent: mut-0011, mut-0033, mut-0047; 5 crash the job
+  on oracle data), all 101 refactors clean. Tools: `python -m ml.mutation.summary corpus.jsonl`.
+- **D6 done:** dup-on-retry → FAIL [duplicates, recon, shadow_diff]; open-window → FAIL [shadow_diff, volume_baseline].
+- **Gate fix:** the volume baseline judges each window the batch settled (from `transactions`), not the batch total.
+- **D3 (most):** testsel_v1 (LR, APFD 0.924 vs heuristic 0.923 vs random 0.829), `ml/testsel/policy.py`, ml-service,
+  `ci/scripts/risk_client.py` + `select_client.py` (10 s timeout → base → high/full), Jenkinsfile uses them. Left: two-stage risk.
+- **D5 done** (see Vault above). **D4 code done:** `ml/registry.py`, `ci/Jenkinsfile.ml` (`settlesafe-ml`),
+  `ci/Jenkinsfile.nightly` (`settlesafe-nightly`), dashboard 4. Left: apply the jenkins role (restarts Jenkins: wait for
+  an idle pipeline), run settlesafe-ml once normally (promote) and once with FORCE_REFUSE_DRILL (refuse).
+- **E7 tooling:** `ml/mutation/materialize.py`; `ci/scripts/fault_experiment.sh 1 mut-0011 …` builds corpus mutants.
+- **Fixes:** Filebeat OOM (700Mi), API canary p95 needs a persistent breach (>1/3 of 15 s buckets), canary resumes
+  remaining windows after an approved needs_approval run.
+- **Builds:** #26 user drill (fallback high, approved, failed closed at the API canary because Filebeat was down);
+  #27 high (approved by Claude) shipped; #28 false p95 failure (fixed); #29 high, approved by Claude.
 
 ## 6. What is left (in this order)
 1. **D2 finish:**

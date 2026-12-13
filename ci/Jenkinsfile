@@ -24,6 +24,7 @@ pipeline {
     stage('Checkout & metadata') {
       steps {
         checkout scm
+        sh 'rm -rf reports && mkdir -p reports'  // never report a previous build's results
         script {
           env.SHA7   = sh(returnStdout: true, script: 'git rev-parse --short=7 HEAD').trim()
           env.TAG    = "${env.BUILD_NUMBER}-${env.SHA7}"

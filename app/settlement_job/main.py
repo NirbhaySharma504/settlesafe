@@ -22,7 +22,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -304,7 +304,8 @@ def params_from_env() -> SettlementParams:
     wm = config.window_minutes()
     raw_end = config.env_str("SCOPE_END")
     if raw_end:
-        scope_end = windows.floor_to_window(windows.parse_ts(raw_end), wm)
+        # SCOPE_END is always written as UTC "Z" by the pipeline (wait_window.py)
+        scope_end = windows.floor_to_window(datetime.strptime(raw_end, "%Y-%m-%dT%H:%M:%SZ").astimezone(UTC), wm)
     else:
         scope_end = windows.floor_to_window(windows.now_utc(), wm)
     dry_run = config.env_bool("DRY_RUN")

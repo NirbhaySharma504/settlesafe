@@ -1,6 +1,6 @@
-// SettleSafe main pipeline (PLAN §5). B3 scope: checkout → lint → full test suite → image → migrate →
-// settlement canary (stage 10) → zero-downtime rolling update → promote batch images → record. Secrets: Vault only (withVault). Risk tiers, test selection and the
-// settlement canary (stages 2–4, 9, 10) are added in B5/B6.
+// SettleSafe main pipeline (PLAN §5): checkout → change features → risk tier → test plan → lint → tests →
+// image → migrate → approval (tier high) → settlement canary → zero-downtime rolling update → promote → record.
+// Secrets come from Vault only (withVault). Any ML error falls back to tier high + the full suite (PLAN §1).
 pipeline {
   agent any
   options {
@@ -18,6 +18,7 @@ pipeline {
     ES_URL        = 'http://127.0.0.1:9200'
     KUBECONFIG    = '/var/lib/jenkins/.kube/config'
     CI_PG_PORT    = "${55432 + (env.EXECUTOR_NUMBER ?: '0').toInteger()}"
+    HISTORY_DIR   = '/var/lib/jenkins/settlesafe-history'
   }
   stages {
     stage('Checkout & metadata') {
@@ -32,6 +33,53 @@ pipeline {
           env.COMMIT_EPOCH = sh(returnStdout: true, script: 'git log -1 --pretty=%ct').trim()
           sh 'git diff --name-only "$BASE" HEAD > changed.txt || true; echo "changed files:"; cat changed.txt'
           currentBuild.description = "${env.SHA7}: ${env.COMMIT_MSG}"
+        }
+      }
+    }
+    stage('Change features') {
+      steps {
+        sh '''
+          mkdir -p reports
+          "$VENV/bin/python" -m ml.features.change --base "$BASE" --head HEAD --out reports/change.json > /dev/null \
+            || { echo "change features failed: risk falls back to tier high"; echo '{}' > reports/change.json; }
+        '''
+      }
+    }
+    stage('Risk') {
+      steps {
+        script {
+          sh '"$VENV/bin/python" -W ignore -m ml.risk.score --change reports/change.json --out reports/risk.json > /dev/null || true'
+          def risk = fileExists('reports/risk.json') ? readJSON(file: 'reports/risk.json') :
+                     [score: null, final_tier: 'high', model_tier: 'high', guardrail_tier: 'high', fallback: true,
+                      reasons: ['risk scorer crashed; defaulting to the safest tier'], model_version: null]
+          def change = readJSON(file: 'reports/change.json')
+          env.TIER = risk.final_tier ?: 'high'
+          env.BATCH_CODE = (change.batch_code == true || env.TIER == 'high') ? '1' : ''
+          env.CANARY_RUNS = env.TIER == 'high' ? '2' : '1'
+          echo "risk ${risk.score} -> model ${risk.model_tier}, guardrails ${risk.guardrail_tier} -> tier ${env.TIER}" +
+               (risk.fallback ? ' (FALLBACK)' : '') + "\n  - " + risk.reasons.join('\n  - ')
+        }
+      }
+    }
+    stage('Test plan') {
+      steps {
+        sh '''
+          HIST="$HISTORY_DIR/junit-full.xml"
+          "$VENV/bin/python" -m ci.select_tests --changed changed.txt --tier "$TIER" \
+              $( [ -f "$HIST" ] && echo --history "$HIST" ) --out reports/tests.txt --json reports/test_plan.json \
+            || { : > reports/tests.txt; echo '{"mode":"full","reason":"selector crashed"}' > reports/test_plan.json; }
+        '''
+        script {
+          def tp = readJSON file: 'reports/test_plan.json'
+          def risk = fileExists('reports/risk.json') ? readJSON(file: 'reports/risk.json') : [score: null]
+          env.SELECTION_MODE = tp.mode
+          env.TESTS_TOTAL = "${tp.tests_total ?: ''}"
+          env.TESTS_SELECTED = tp.mode == 'full' ? env.TESTS_TOTAL : "${tp.tests_selected}"
+          echo "test plan: ${tp.mode}, ${env.TESTS_SELECTED}/${env.TESTS_TOTAL} tests: ${tp.reason}"
+          String score = risk.score == null ? 'n/a' : "${risk.score}"
+          currentBuild.description = "${env.SHA7}: ${env.COMMIT_MSG}<br>risk ${score} &rarr; <b>${env.TIER}</b>" +
+              " &middot; tests ${env.TESTS_SELECTED}/${env.TESTS_TOTAL} (${tp.mode})" +
+              (risk.reasons ? "<br><small>${risk.reasons.join('; ')}</small>" : '')
         }
       }
     }
@@ -52,13 +100,20 @@ pipeline {
         }
         sh '''
           export TEST_DATABASE_URL="postgresql://postgres:ci@127.0.0.1:$CI_PG_PORT/settlesafe_test"
-          "$VENV/bin/pytest" -n 4 --reruns 1 -q --junitxml=reports/junit.xml
+          SEL=""; [ -s reports/tests.txt ] && SEL="@reports/tests.txt"
+          "$VENV/bin/pytest" -n 4 --reruns 1 -q --junitxml=reports/junit.xml $SEL
         '''
       }
       post {
         always {
           junit allowEmptyResults: true, testResults: 'reports/junit.xml'
-          sh '"$VENV/bin/python" -m ci.scripts.ship_junit reports/junit.xml --build-number "$BUILD_NUMBER" || true'
+          sh '''
+            "$VENV/bin/python" -m ci.scripts.ship_junit reports/junit.xml --build-number "$BUILD_NUMBER" || true
+            # durations and failures for the next selection come from the last full run
+            if [ ! -s reports/tests.txt ] && [ -s reports/junit.xml ]; then
+              mkdir -p "$HISTORY_DIR" && cp reports/junit.xml "$HISTORY_DIR/junit-full.xml"
+            fi
+          '''
           sh 'docker compose -p "ci-$BUILD_NUMBER" -f deploy/docker-compose.ci.yml down -v || true'
           script {
             env.TEST_DURATION = sh(returnStdout: true, script: 'echo $(( $(date +%s) - ${TEST_START:-$(date +%s)} ))').trim()
@@ -92,14 +147,34 @@ pipeline {
         '''
       }
     }
+    stage('Approve') {
+      // PLAN §3.5: tier high needs a human within 15 minutes; no answer means no deploy.
+      when { expression { env.GIT_BRANCH in ['origin/main', 'main'] && env.TIER == 'high' } }
+      steps {
+        script {
+          def risk = readJSON file: 'reports/risk.json'
+          try {
+            timeout(time: 15, unit: 'MINUTES') {
+              input(message: "High-risk change ${env.SHA7} (risk ${risk.score}): ${risk.reasons.join('; ')}. Deploy?",
+                    ok: 'Deploy')
+            }
+          } catch (err) {
+            env.FAILURE_CLASS = 'approval'
+            env.ROLLBACK_REASON = 'high-risk change not approved within 15 minutes'
+            error('High-risk change was not approved: not deploying.')
+          }
+        }
+      }
+    }
     stage('Settlement canary') {
       // PLAN §4.6: candidate settles bucket 0 with payouts held; the stable (judge) image re-checks the money.
-      when { expression { env.GIT_BRANCH in ['origin/main', 'main'] } }
+      // Runs when batch code changed (or tier high): 1 window; 2 consecutive windows for tier high (PLAN §3.5).
+      when { expression { env.GIT_BRANCH in ['origin/main', 'main'] && env.BATCH_CODE == '1' } }
       steps {
         script {
           def allow = env.COMMIT_MSG.contains('[settlement-change]') ? '1' : ''
           int rc = sh(returnStatus: true, script: """
-            ALLOW_DIFF='${allow}' PY="\$VENV/bin/python" ci/scripts/settlement_canary.sh "\$IMAGE" "\$BUILD_NUMBER" 1 "\$SHA7"
+            ALLOW_DIFF='${allow}' PY="\$VENV/bin/python" ci/scripts/settlement_canary.sh "\$IMAGE" "\$BUILD_NUMBER" "\$CANARY_RUNS" "\$SHA7"
           """)
           def rep = readJSON file: 'reports/settlement_canary.json'
           env.CANARY_VERDICT = rep.verdict
@@ -163,17 +238,21 @@ pipeline {
           live = System.currentTimeMillis().intdiv(1000) - env.COMMIT_EPOCH.toLong()
         }
         sh 'mkdir -p reports'
+        def risk = fileExists('reports/risk.json') ? readJSON(file: 'reports/risk.json') : null
+        def tp = fileExists('reports/test_plan.json') ? readJSON(file: 'reports/test_plan.json') : [:]
         writeJSON file: 'reports/build_event.json', json: [
           build_number: env.BUILD_NUMBER, git_sha: env.SHA7, image: env.IMAGE, result: currentBuild.currentResult,
-          commit_message: env.COMMIT_MSG, selection_mode: 'full', failure_class: env.FAILURE_CLASS,
-          settlement_canary: env.CANARY_VERDICT, test_duration_s: env.TEST_DURATION,
-          duration_s: currentBuild.duration.intdiv(1000), commit_to_live_s: live,
+          commit_message: env.COMMIT_MSG, risk: risk, tier: env.TIER,
+          selection_mode: env.SELECTION_MODE ?: 'full', tests_selected: env.TESTS_SELECTED, tests_total: env.TESTS_TOTAL,
+          budget_s: tp.budget_s, full_suite_s: tp.full_suite_s, failure_class: env.FAILURE_CLASS,
+          settlement_canary: env.CANARY_VERDICT ?: (env.BATCH_CODE == '1' ? null : 'skipped'),
+          test_duration_s: env.TEST_DURATION, duration_s: currentBuild.duration.intdiv(1000), commit_to_live_s: live,
         ]
       }
       sh '"$VENV/bin/python" -m ci.scripts.post_event ci.build --json reports/build_event.json || true'
       script {
         if (env.GIT_BRANCH in ['origin/main', 'main']) {
-          def ev = [build_number: env.BUILD_NUMBER, git_sha: env.SHA7, result: currentBuild.currentResult,
+          def ev = [build_number: env.BUILD_NUMBER, git_sha: env.SHA7, result: currentBuild.currentResult, tier: env.TIER,
                     verdict: currentBuild.currentResult == 'SUCCESS' ? 'pass' : 'fail',
                     failure_class: env.FAILURE_CLASS ?: (currentBuild.currentResult == 'SUCCESS' ? null : 'test_or_infra'),
                     rollback_reason: env.ROLLBACK_REASON]

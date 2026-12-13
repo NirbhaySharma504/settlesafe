@@ -67,7 +67,7 @@
 ## B3 Pipeline (4 h): PLAN §5, §6.4
 - [x] Ansible `jenkins` (JCasC: admin, `dockerhub` credential, job `settlesafe-main` with githubPush + pollSCM fallback; plugins; CI venv; kubeconfig) + `app_deploy`
 - [x] Jenkinsfile stages 1, 5–8, 11–13 (full suite; Docker Hub creds temporarily in Jenkins). Every stage's commands were run by hand as the `jenkins` user on the VM: 170 tests passed against the CI Postgres, image `hades504/settlesafe:b3test-1` pushed, migrate Job complete, rolling update with **91 probes / 0 errors**, CronJobs + generator promoted
-- [ ] GitHub webhook → `http://<IP>:8080/github-webhook/`
+- [x] GitHub webhook → `http://<IP>:8080/github-webhook/` (verified 03:20 IST: active, push events, last delivery 200; builds show "Started by GitHub push")
 - [x] Filebeat DaemonSet → Logstash (app-logs ≈ 10k docs, settlement/recon results indexed); `post_event.py`, `ship_junit.py`, `zero_downtime_check.py` (+ 7 unit tests)
 
 **Gate 1 (20 marks):** banner push → webhook → tests → Docker Hub → rolling deploy → refresh shows the new build; logs in Kibana; 0 generator errors → [x] 2026-12-13 23:21 IST: build #2 (`2-ef8487f`, 71 s): lint, 171 tests, image pushed with Vault creds, migrate, rollout 121 probes / 0 errors, `/version` shows the new banner; webhook deliveries 200 (first job build had to be manual, see runbook)

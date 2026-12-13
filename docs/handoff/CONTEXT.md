@@ -179,8 +179,7 @@ never change). **Never put secrets in git.** All values below are locations, not
 All of CORE B0–B6, DEPTH D1–D7 and the B7 experiments E1–E7 are done. The docs (`results.md`, `report.md`,
 `runbook.md`, `demo-script.md`, `form-text.md`) are final. Remaining, all the user's:
 1. Azure budget alerts ($30/$60) in the portal.
-2. The GitHub webhook (`http://<VM IP>:8080/github-webhook/`, content type json, push events) if it is not set. Builds
-   also start from Poll SCM H/5.
+2. (Webhook verified working.)
 3. Record the demo (full + per-scene clips) following `docs/demo-script.md`, then rehearse twice over Meet (Gate 5).
    Demo approvals are the user's.
 4. Paste `docs/form-text.md` into the course form.

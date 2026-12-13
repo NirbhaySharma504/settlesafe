@@ -55,7 +55,8 @@ def db_url(worker_id: str) -> str:
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     url = _with_dbname(base, name)
     # Roles are cluster-wide: serialise schema application across xdist workers.
-    lock_path = Path(tempfile.gettempdir()) / "settlesafe-test-schema.lock"
+    # per OS user: CI (jenkins) and other users (e.g. the mutation runner) can't share a lock file in /tmp
+    lock_path = Path(tempfile.gettempdir()) / f"settlesafe-test-schema-{os.getuid()}.lock"
     with open(lock_path, "w") as lock, psycopg.connect(url, autocommit=True) as conn:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:

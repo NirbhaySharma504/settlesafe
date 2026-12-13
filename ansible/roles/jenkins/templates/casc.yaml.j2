@@ -62,3 +62,19 @@ jobs:
           }
         }
       }
+      pipelineJob('settlesafe-mutation') {
+        description('Mutation + refactor corpus (ci/Jenkinsfile.mutation, PLAN §4.10): manual, runs for ~1 h.')
+        logRotator { numToKeep(10) }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('{{ github_repo_url }}') }
+                branch('*/main')
+              }
+            }
+            scriptPath('ci/Jenkinsfile.mutation')
+            lightweight(true)
+          }
+        }
+      }

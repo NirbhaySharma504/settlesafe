@@ -1,0 +1,53 @@
+// Mutation + refactor corpus (PLAN §4.10). Manual job: each candidate becomes a real commit in a worktree, is
+// tested with the full suite and judged by the payout oracle. Output: corpus.jsonl (archived + kept on the VM).
+pipeline {
+  agent any
+  options {
+    disableConcurrentBuilds()
+    timestamps()
+    timeout(time: 4, unit: 'HOURS')
+  }
+  parameters {
+    string(name: 'MUTANTS', defaultValue: '300', description: 'Number of mutants')
+    string(name: 'REFACTORS', defaultValue: '150', description: 'Number of behaviour-preserving refactors')
+    string(name: 'JOBS', defaultValue: '2', description: 'Candidates evaluated in parallel')
+    string(name: 'SEED', defaultValue: '816', description: 'Sampling seed')
+  }
+  environment {
+    VENV = '/opt/settlesafe-ci/venv'
+    MUT_PG_PORT = '55499'
+    OUT_DIR = '/var/lib/jenkins/settlesafe-history/mutation'
+  }
+  stages {
+    stage('Scratch Postgres') {
+      steps {
+        sh 'CI_PG_PORT=$MUT_PG_PORT docker compose -p "mutation-$BUILD_NUMBER" -f deploy/docker-compose.ci.yml up -d --wait'
+      }
+    }
+    stage('Generate') {
+      steps {
+        sh '''
+          mkdir -p ml/data/mutation "$OUT_DIR"
+          "$VENV/bin/python" -m ml.mutation.generate --mutants "$MUTANTS" --refactors "$REFACTORS" --seed "$SEED"
+        '''
+      }
+    }
+    stage('Evaluate') {
+      steps {
+        sh '''
+          "$VENV/bin/python" -m ml.mutation.run --jobs "$JOBS" \
+              --pg "postgresql://postgres:ci@127.0.0.1:$MUT_PG_PORT/postgres"
+          cp ml/data/mutation/corpus.jsonl "$OUT_DIR/corpus-$BUILD_NUMBER.jsonl"
+          ln -sf "$OUT_DIR/corpus-$BUILD_NUMBER.jsonl" "$OUT_DIR/corpus-latest.jsonl"
+          "$VENV/bin/python" -m ml.mutation.summary ml/data/mutation/corpus.jsonl | tee ml/data/mutation/summary.txt
+        '''
+      }
+    }
+  }
+  post {
+    always {
+      archiveArtifacts artifacts: 'ml/data/mutation/*.jsonl, ml/data/mutation/summary.txt', allowEmptyArchive: true
+      sh 'docker compose -p "mutation-$BUILD_NUMBER" -f deploy/docker-compose.ci.yml down -v || true'
+    }
+  }
+}

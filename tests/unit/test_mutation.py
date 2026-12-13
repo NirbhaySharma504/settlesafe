@@ -131,3 +131,16 @@ def test_oracle_compare():
     assert r["oracle_bad"] and r["detail"]["missing"] == 1 and not r["crashed"]
     crash = {"rcs": [1, 0], "snapshot": ref}
     assert oracle.compare(crash, ref)["crashed"] is True
+
+
+def test_summary_counts():
+    from ml.mutation.summary import summarise
+
+    rows = [{"kind": "mutant", "operator": "a", "tests_all_pass": True, "oracle_bad": True},
+            {"kind": "mutant", "operator": "a", "tests_all_pass": False, "oracle_bad": True},
+            {"kind": "refactor", "operator": "b", "tests_all_pass": True, "oracle_bad": False},
+            {"kind": "mutant", "operator": "a", "error": "boom"}]
+    s = summarise(rows)
+    a = s["by_operator"]["mutant:a"]
+    assert (a["n"], a["silent"], a["tests_fail"], a["errors"]) == (3, 1, 1, 1)
+    assert s["by_operator"]["refactor:b"]["clean"] == 1 and s["total"]["n"] == 4

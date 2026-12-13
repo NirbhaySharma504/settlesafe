@@ -48,16 +48,21 @@ pipeline {
     stage('Risk') {
       steps {
         script {
-          sh '"$VENV/bin/python" -W ignore -m ml.risk.score --change reports/change.json --out reports/risk.json > /dev/null || true'
-          def risk = fileExists('reports/risk.json') ? readJSON(file: 'reports/risk.json') :
-                     [score: null, final_tier: 'high', model_tier: 'high', guardrail_tier: 'high', fallback: true,
-                      reasons: ['risk scorer crashed; defaulting to the safest tier'], model_version: null]
-          def change = readJSON(file: 'reports/change.json')
+          sh '''
+            "$VENV/bin/python" -W ignore -m ml.risk.score --change reports/change.json --out reports/risk.json > /dev/null \
+              || echo '{"score": null, "model_tier": "high", "guardrail_tier": "high", "final_tier": "high",
+                        "reasons": ["risk scorer crashed; defaulting to the safest tier"],
+                        "model_version": null, "fallback": true}' > reports/risk.json
+          '''
+          def risk = readJSON file: 'reports/risk.json'
+          def change = readJSON file: 'reports/change.json'
           env.TIER = risk.final_tier ?: 'high'
           env.BATCH_CODE = (change.batch_code == true || env.TIER == 'high') ? '1' : ''
           env.CANARY_RUNS = env.TIER == 'high' ? '2' : '1'
-          echo "risk ${risk.score} -> model ${risk.model_tier}, guardrails ${risk.guardrail_tier} -> tier ${env.TIER}" +
-               (risk.fallback ? ' (FALLBACK)' : '') + "\n  - " + risk.reasons.join('\n  - ')
+          env.RISK_SCORE = sh(returnStdout: true, script: "jq -r '.score // \"n/a\"' reports/risk.json").trim()
+          env.RISK_REASONS = sh(returnStdout: true, script: "jq -r '.reasons | join(\"; \")' reports/risk.json").trim()
+          echo "risk ${env.RISK_SCORE} -> model ${risk.model_tier}, guardrails ${risk.guardrail_tier} -> tier ${env.TIER}" +
+               (risk.fallback ? ' (FALLBACK)' : '') + ": ${env.RISK_REASONS}"
         }
       }
     }
@@ -71,15 +76,13 @@ pipeline {
         '''
         script {
           def tp = readJSON file: 'reports/test_plan.json'
-          def risk = fileExists('reports/risk.json') ? readJSON(file: 'reports/risk.json') : [score: null]
           env.SELECTION_MODE = tp.mode
           env.TESTS_TOTAL = "${tp.tests_total ?: ''}"
           env.TESTS_SELECTED = tp.mode == 'full' ? env.TESTS_TOTAL : "${tp.tests_selected}"
           echo "test plan: ${tp.mode}, ${env.TESTS_SELECTED}/${env.TESTS_TOTAL} tests: ${tp.reason}"
-          String score = risk.score == null ? 'n/a' : "${risk.score}"
-          currentBuild.description = "${env.SHA7}: ${env.COMMIT_MSG}<br>risk ${score} &rarr; <b>${env.TIER}</b>" +
-              " &middot; tests ${env.TESTS_SELECTED}/${env.TESTS_TOTAL} (${tp.mode})" +
-              (risk.reasons ? "<br><small>${risk.reasons.join('; ')}</small>" : '')
+          currentBuild.description = "${env.SHA7}: ${env.COMMIT_MSG}<br>risk ${env.RISK_SCORE} &rarr; " +
+              "<b>${env.TIER}</b> &middot; tests ${env.TESTS_SELECTED}/${env.TESTS_TOTAL} (${tp.mode})" +
+              "<br><small>${env.RISK_REASONS}</small>"
         }
       }
     }
@@ -152,10 +155,9 @@ pipeline {
       when { expression { env.GIT_BRANCH in ['origin/main', 'main'] && env.TIER == 'high' } }
       steps {
         script {
-          def risk = readJSON file: 'reports/risk.json'
           try {
             timeout(time: 15, unit: 'MINUTES') {
-              input(message: "High-risk change ${env.SHA7} (risk ${risk.score}): ${risk.reasons.join('; ')}. Deploy?",
+              input(message: "High-risk change ${env.SHA7} (risk ${env.RISK_SCORE}): ${env.RISK_REASONS}. Deploy?",
                     ok: 'Deploy')
             }
           } catch (err) {

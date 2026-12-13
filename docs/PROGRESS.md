@@ -29,7 +29,7 @@
 ## B0 Setup (2 h)
 **User (manual):**
 - [x] Azure: create VM **Standard_D4as_v5**, Ubuntu 24.04, 64 GB Standard SSD, static public IP, SSH key auth, user `azureuser` (PLAN §1, §6.2)
-- [ ] Azure: network rules: inbound only 22 and 8080
+- [x] Azure: network rules: inbound only 22 and 8080
 - [ ] Azure: budget alerts at $30 / $60 (auto-shutdown not supported in this region; see Deviations)
 - [ ] Mac: `brew install python@3.12 ansible` (gh, git and postgres already present)
 - [x] Mac: add the `Host ss` block to `~/.ssh/config` (PLAN §6.3) and check that `ssh ss` works

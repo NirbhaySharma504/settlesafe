@@ -70,10 +70,12 @@ def evaluate(cand: dict, base: str, work: Path, admin_url: str, slot: str, refer
     if wt.exists():
         subprocess.run(["git", "worktree", "remove", "--force", str(wt)], cwd=ROOT, capture_output=True)
         shutil.rmtree(wt, ignore_errors=True)
-    git("worktree", "add", "-q", "--detach", str(wt), base, cwd=ROOT)
     rec = {"id": cand["id"], "kind": cand["kind"], "operator": m.operator, "file": m.file, "line": m.line,
            "description": m.description, "base": base}
     try:
+        with _lock:  # stale registrations (e.g. after a killed run) would make `worktree add` fail
+            subprocess.run(["git", "worktree", "prune"], cwd=ROOT, capture_output=True)
+            git("worktree", "add", "-q", "--force", "--detach", str(wt), base, cwd=ROOT)
         target = wt / m.file
         new = apply(target.read_text(encoding="utf-8"), m.edits)
         ast.parse(new)

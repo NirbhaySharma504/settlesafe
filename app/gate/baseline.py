@@ -3,6 +3,10 @@
 Robust band = median ± max(K·MAD, MIN_REL·median) over recent closed windows. Windows
 with zero traffic (VM stopped, generator off) are ignored. Fewer than MIN_HISTORY
 windows of history → the check is skipped rather than guessed.
+
+The history is taken before the window the batch actually *ran* in (the gate passes an anchor from the
+batch's database `started_at`), never before the scope the candidate reports: a candidate that looks at
+the wrong time range must not also choose its own comparison window.
 """
 
 from __future__ import annotations

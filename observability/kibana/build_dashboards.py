@@ -125,6 +125,31 @@ SETTLE = [
            "f": terms_col("failed_checks", "n", 5, "failed checks"), "n": count_col("records")}),
 ]
 
+CI = [
+    xy("ss-ci-risk", "Risk score per build, coloured by final tier", "ci-builds", "",
+       {"x": date_col(), "y": agg_col("max", "risk.score", "risk score"), "s": terms_col("tier", "y", 3, "tier")},
+       ["y"], "s", "bar_stacked"),
+    donut("ss-ci-tiers", "Builds by tier (low / medium / high)", "ci-builds", "", terms_col("tier", "m", 3, "tier")),
+    xy("ss-ci-tests", "Tests run vs full suite per build", "ci-builds", "",
+       {"x": date_col(), "sel": agg_col("max", "tests_selected", "tests run"),
+        "tot": agg_col("max", "tests_total", "full suite")}, ["sel", "tot"], series="bar"),
+    xy("ss-ci-test-seconds", "Test stage seconds, by selection mode", "ci-builds", "",
+       {"x": date_col(), "y": agg_col("max", "test_duration_s", "test seconds"),
+        "s": terms_col("selection_mode", "y", 3, "selection mode")}, ["y"], "s", "bar_stacked"),
+    table("ss-ci-builds", "Builds: tier, tests, result", "ci-builds", "",
+          {"b": terms_col("build_number", "n", 30, "build"), "t": terms_col("tier", "n", 3, "tier"),
+           "m": terms_col("selection_mode", "n", 3, "selection"), "r": terms_col("result", "n", 4, "result"),
+           "n": count_col("events")}),
+    table("ss-ci-deploys", "Deployments: verdict and rollback reason", "deployments", "",
+          {"b": terms_col("build_number", "n", 30, "build"), "v": terms_col("verdict", "n", 3, "verdict"),
+           "c": terms_col("failure_class", "n", 4, "failure class"),
+           "r": terms_col("rollback_reason", "n", 5, "reason"), "n": count_col("events")}),
+    xy("ss-ci-commit-to-live", "Commit to live (seconds)", "ci-builds", "result : SUCCESS",
+       {"x": date_col(), "y": agg_col("max", "commit_to_live_s", "commit to live s")}, ["y"], series="bar"),
+    metric("ss-ci-test-failures", "Failed test executions, selected range", "ci-tests", "outcome : failed",
+           count_col("failed tests")),
+]
+
 
 def dashboard(did: str, title: str, vis: list[dict], cols: int = 2) -> dict:
     panels, refs = [], []
@@ -154,9 +179,10 @@ TYPE_VERSIONS = {"lens": "8.9.0", "dashboard": "10.2.0"}
 
 
 def objects() -> list[dict]:
-    objs = [*APP, *SETTLE,
+    objs = [*APP, *SETTLE, *CI,
             dashboard("settlesafe-app", "SettleSafe 1 · App activity", APP),
-            dashboard("settlesafe-settlement", "SettleSafe 2 · Settlement health", SETTLE)]
+            dashboard("settlesafe-settlement", "SettleSafe 2 · Settlement health", SETTLE),
+            dashboard("settlesafe-ci", "SettleSafe 3 · CI & deployments", CI)]
     for o in objs:
         o["coreMigrationVersion"] = "8.8.0"
         o["typeMigrationVersion"] = TYPE_VERSIONS[o["type"]]

@@ -1,38 +1,163 @@
 {
-  "index_patterns": ["app-logs-*", "settlement-results-*", "recon-results-*", "deploy-gate-*",
-                     "ci-builds-*", "ci-tests-*", "deployments-*", "ml-*", "other-logs-*"],
+  "index_patterns": [
+    "app-logs-*",
+    "settlement-results-*",
+    "recon-results-*",
+    "deploy-gate-*",
+    "ci-builds-*",
+    "ci-tests-*",
+    "deployments-*",
+    "ml-*",
+    "other-logs-*"
+  ],
   "priority": 200,
   "template": {
-    "settings": { "number_of_shards": 1, "number_of_replicas": 0, "index.mapping.total_fields.limit": 3000 },
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "index.mapping.total_fields.limit": 3000
+    },
     "mappings": {
       "dynamic_templates": [
-        { "message_as_text": { "match": "message", "mapping": { "type": "text" } } },
-        { "error_as_text": { "match": "error", "mapping": { "type": "text" } } },
-        { "strings_as_keywords": { "match_mapping_type": "string",
-            "mapping": { "type": "keyword", "ignore_above": 1024 } } }
+        {
+          "message_as_text": {
+            "match": "message",
+            "mapping": {
+              "type": "text"
+            }
+          }
+        },
+        {
+          "error_as_text": {
+            "match": "error",
+            "mapping": {
+              "type": "text"
+            }
+          }
+        },
+        {
+          "strings_as_keywords": {
+            "match_mapping_type": "string",
+            "mapping": {
+              "type": "keyword",
+              "ignore_above": 1024
+            }
+          }
+        }
       ],
       "properties": {
-        "@timestamp": { "type": "date" },
-        "build_number": { "type": "keyword" },
-        "git_sha": { "type": "keyword" },
-        "latency_ms": { "type": "float" },
-        "p95_ms": { "type": "float" },
-        "amount_paise": { "type": "long" },
-        "amount_expected_paise": { "type": "long" },
-        "amount_settled_paise": { "type": "long" },
-        "records_expected": { "type": "long" },
-        "records_processed": { "type": "long" },
-        "records_failed": { "type": "long" },
-        "duplicate_payouts": { "type": "long" },
-        "payout_gross": { "type": "long" },
-        "payout_net": { "type": "long" },
-        "recomputed_net": { "type": "long" },
-        "expected_gross": { "type": "long" },
-        "status": { "type": "keyword" },
-        "checks": { "type": "object", "enabled": true },
-        "mismatches": { "type": "object", "enabled": false },
-        "totals": { "type": "object" },
-        "risk": { "properties": { "score": { "type": "float" } } }
+        "@timestamp": {
+          "type": "date"
+        },
+        "build_number": {
+          "type": "keyword"
+        },
+        "git_sha": {
+          "type": "keyword"
+        },
+        "latency_ms": {
+          "type": "float"
+        },
+        "p95_ms": {
+          "type": "float"
+        },
+        "amount_paise": {
+          "type": "long"
+        },
+        "amount_expected_paise": {
+          "type": "long"
+        },
+        "amount_settled_paise": {
+          "type": "long"
+        },
+        "records_expected": {
+          "type": "long"
+        },
+        "records_processed": {
+          "type": "long"
+        },
+        "records_failed": {
+          "type": "long"
+        },
+        "duplicate_payouts": {
+          "type": "long"
+        },
+        "payout_gross": {
+          "type": "long"
+        },
+        "payout_net": {
+          "type": "long"
+        },
+        "recomputed_net": {
+          "type": "long"
+        },
+        "expected_gross": {
+          "type": "long"
+        },
+        "status": {
+          "type": "keyword"
+        },
+        "checks": {
+          "type": "object",
+          "enabled": true
+        },
+        "mismatches": {
+          "type": "object",
+          "enabled": false
+        },
+        "totals": {
+          "type": "object"
+        },
+        "risk": {
+          "properties": {
+            "score": {
+              "type": "float"
+            },
+            "final_tier": {
+              "type": "keyword"
+            },
+            "model_tier": {
+              "type": "keyword"
+            },
+            "guardrail_tier": {
+              "type": "keyword"
+            },
+            "fallback": {
+              "type": "boolean"
+            },
+            "model_version": {
+              "type": "keyword"
+            },
+            "reasons": {
+              "type": "keyword",
+              "ignore_above": 1024
+            }
+          }
+        },
+        "tests_selected": {
+          "type": "long"
+        },
+        "tests_total": {
+          "type": "long"
+        },
+        "budget_s": {
+          "type": "float"
+        },
+        "full_suite_s": {
+          "type": "float"
+        },
+        "test_duration_s": {
+          "type": "float"
+        },
+        "duration_s": {
+          "type": "float"
+        },
+        "commit_to_live_s": {
+          "type": "float"
+        },
+        "duration_ms": {
+          "type": "float"
+        }
       }
     }
   }

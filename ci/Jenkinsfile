@@ -15,6 +15,7 @@ pipeline {
   }
   environment {
     VENV          = '/opt/settlesafe-ci/venv'
+    ML_URL        = 'http://127.0.0.1:30090'
     IMAGE_REPO    = 'hades504/settlesafe'
     NS            = 'settlesafe'
     API_URL       = 'http://127.0.0.1:30080'
@@ -54,7 +55,7 @@ pipeline {
       steps {
         script {
           sh '''
-            "$VENV/bin/python" -W ignore -m ml.risk.score --change reports/change.json --out reports/risk.json \
+            "$VENV/bin/python" -W ignore -m ci.scripts.risk_client --change reports/change.json --out reports/risk.json \
               ${RISK_MODEL:+--model "$RISK_MODEL"} > /dev/null \
               || echo '{"score": null, "model_tier": "high", "guardrail_tier": "high", "final_tier": "high",
                         "reasons": ["risk scorer crashed; defaulting to the safest tier"],
@@ -76,7 +77,7 @@ pipeline {
       steps {
         sh '''
           HIST="$HISTORY_DIR/junit-full.xml"
-          "$VENV/bin/python" -m ci.select_tests --changed changed.txt --tier "$TIER" \
+          "$VENV/bin/python" -W ignore -m ci.scripts.select_client --changed changed.txt --change reports/change.json --tier "$TIER" \
               $( [ -f "$HIST" ] && echo --history "$HIST" ) --out reports/tests.txt --json reports/test_plan.json \
             || { : > reports/tests.txt; echo '{"mode":"full","reason":"selector crashed"}' > reports/test_plan.json; }
         '''
@@ -181,12 +182,21 @@ pipeline {
       steps {
         script {
           def allow = env.COMMIT_MSG.contains('[settlement-change]') ? '1' : ''
-          int rc = sh(returnStatus: true, script: """
-            ALLOW_DIFF='${allow}' PY="\$VENV/bin/python" ci/scripts/settlement_canary.sh "\$IMAGE" "\$BUILD_NUMBER" "\$CANARY_RUNS" "\$SHA7"
-          """)
-          def rep = readJSON file: 'reports/settlement_canary.json'
-          env.CANARY_VERDICT = rep.verdict
-          if (rc == 3) {
+          int total = env.CANARY_RUNS as int
+          int done = 0
+          int rc = 0
+          def rep = null
+          def allResults = []
+          while (done < total) {
+            // after an approved needs_approval run, the remaining windows still run (high tier needs 2)
+            rc = sh(returnStatus: true, script: """
+              RUN_START='${done + 1}' ALLOW_DIFF='${allow}' PY="\$VENV/bin/python" ci/scripts/settlement_canary.sh "\$IMAGE" "\$BUILD_NUMBER" '${total - done}' "\$SHA7"
+            """)
+            rep = readJSON file: 'reports/settlement_canary.json'
+            allResults.addAll(rep.results)
+            done += rep.results.size()
+            env.CANARY_VERDICT = rep.verdict
+            if (rc != 3) { break }
             def last = rep.results[rep.results.size() - 1]
             String decision = 'reject'
             try {
@@ -200,7 +210,10 @@ pipeline {
             }
             rc = sh(returnStatus: true, script: "ci/scripts/resolve_gate.sh '${rep.judge}' '${last.batch_id}' '${decision}' \"\$BUILD_NUMBER\"")
             env.CANARY_VERDICT = rc == 0 ? 'approved' : 'rejected'
+            if (rc != 0) { break }
           }
+          rep.results = allResults
+          writeJSON file: 'reports/settlement_canary.json', json: rep, pretty: 2
           if (rc != 0) {
             String why = ''
             for (r in rep.results) { why += "${r.batch_id}: ${r.verdict} ${r.failed_checks}; " }
@@ -295,7 +308,7 @@ pipeline {
         writeJSON file: 'reports/build_event.json', json: [
           build_number: env.BUILD_NUMBER, git_sha: env.SHA7, image: env.IMAGE, result: currentBuild.currentResult,
           commit_message: env.COMMIT_MSG, risk: risk, tier: env.TIER,
-          selection_mode: env.SELECTION_MODE ?: 'full', tests_selected: env.TESTS_SELECTED, tests_total: env.TESTS_TOTAL,
+          selection_mode: env.SELECTION_MODE ?: 'full', selection_source: tp.source, tests_selected: env.TESTS_SELECTED, tests_total: env.TESTS_TOTAL,
           budget_s: tp.budget_s, full_suite_s: tp.full_suite_s, failure_class: env.FAILURE_CLASS,
           settlement_canary: env.CANARY_VERDICT ?: (env.BATCH_CODE == '1' ? null : 'skipped'),
           test_duration_s: env.TEST_DURATION, duration_s: currentBuild.duration.intdiv(1000), commit_to_live_s: live,

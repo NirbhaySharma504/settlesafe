@@ -76,7 +76,8 @@ trap 'set_stable_buckets 0-9; release_lock' EXIT
 RESULTS='[]'; FINAL=0; FINAL_VERDICT=pass
 export IMAGE NAME SCOPE_END RUN_ID BATCH_ID SHADOW_RUN_ID CANDIDATE_SHA ALLOW_DIFF RESOLVE='' BUILD
 
-for n in $(seq 1 "$RUNS"); do
+START=${RUN_START:-1}  # the pipeline resumes after an approved needs_approval run with RUN_START=<next>
+for n in $(seq "$START" "$((START + RUNS - 1))"); do
   set_stable_buckets 1-9
   SCOPE_END=$($PY -m ci.scripts.wait_window --grace 15)
   RUN_ID="s-$BUILD-$n"; BATCH_ID="b-$BUILD-$n"; SHADOW_RUN_ID=$RUN_ID

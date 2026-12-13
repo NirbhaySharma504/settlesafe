@@ -1,0 +1,6 @@
+2026-12-13T21:31:32Z start baseline job=load-e4-baseline-0301
+2026-12-13T21:34:55Z end baseline rows=18
+waiting for scale-down to 2 before the HPA run
+2026-12-13T21:34:56Z start hpa job=load-e4-hpa-0304
+2026-12-13T21:45:00Z end hpa rows=30
+E4-DONE

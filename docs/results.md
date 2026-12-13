@@ -73,7 +73,32 @@ Findings:
 - The nightly full run (`settlesafe-nightly` #1) found **0 misses**: no failing test was ever skipped by a plan.
 - Offline, the model's ranking reaches the first failing test far earlier than random (E6).
 
-## E4: Does the API scale? *(pending: RATE=400 for 5 min after E1)*
+## E4: Does the API scale?
+Setup: `ci/scripts/hpa_experiment.sh`, a load Job at RATE=400 with CONCURRENCY=150 and a new connection per request,
+on top of the normal 20 tps. It ran 2026-12-14 03:01–03:15 IST, in two phases:
+1. the HPA pinned at max 2 replicas (the baseline) for 3 min;
+2. the HPA restored (2–6 replicas, CPU target 60%) for 5 min.
+
+The replica count was sampled every 15 s. Raw data: `docs/results/e4/`.
+
+| | Fixed 2 replicas | HPA 2 → 6 |
+|---|---|---|
+| Replicas | 2 | **6** (desired 6 at the first sample, all 6 Ready within 31 s); back to 2 within ~1 min of the load ending |
+| API CPU (% of request) | 220–339% (saturated) | ~90–120% |
+| Throughput achieved | 256 req/s | 272 req/s (+6%) |
+| p95 latency (median of the 10 s windows) | 793 ms | **657 ms (−17%)** |
+| p95 worst 10 s window | 1,560 ms | 1,347 ms |
+| Requests / errors (non-2xx + connection) | 46,177 / **0** | 81,670 / **0** |
+
+Findings:
+- The HPA works as configured. It scaled out to the maximum under load and back in afterwards, and every one of the
+  127,847 requests succeeded, including those served while pods were being added and removed.
+- The gain is modest, and neither phase reached the target 400 req/s. Everything runs on one 4-vCPU node that the API
+  shares with Postgres, Elasticsearch, Jenkins and the load generator itself (the generator is limited to 1.5 CPU). Once
+  the node is saturated, extra pods can only share the same CPU.
+- On a multi-node cluster, throughput should grow with the replica count. That is listed under future work.
+- The HPA phase began while CPU was still high from the baseline phase, so its scale-up time is measured from a hot
+  start.
 
 ## E5: Zero downtime?
 Source: `docs/results/e5_deploys.json`. The prober polls `/version` through the Service during every rollout.

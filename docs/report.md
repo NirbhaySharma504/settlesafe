@@ -129,8 +129,15 @@ Elasticsearch:
   - The 3 that run to completion were all caught by the money gate.
   - The experiment also exposed a real gap: a candidate that settled correctly but exited 1 passed the money checks.
     It is fixed: a failed candidate Job now always stops the release.
-- **E3–E5** (adaptive test time, HPA scaling, zero downtime): see `docs/results.md`. Spot checks of the zero-downtime
-  prober across deploys show 0 errors.
+- **E3 adaptive testing:**
+  - Most of tonight's builds touched shared code, so the policy forced the full suite.
+  - Selected plans ran 77–85% of the tests.
+  - The nightly full run found 0 failing tests that a plan had skipped.
+- **E4 scaling:**
+  - Under 400 req/s the HPA went from 2 to 6 replicas within 31 s and back to 2 after the load.
+  - p95 fell 17% and there were 0 errors in 127,847 requests.
+  - Throughput is capped by the single 4-vCPU node: 272 vs 256 req/s.
+- **E5 zero downtime:** 26 deploys, 12,699 probes during rollouts, **0 errors**.
 
 ## 7. Engineering notes and deviations
 Each deviation was found in testing and fixed with a test (full log in `docs/PROGRESS.md`):

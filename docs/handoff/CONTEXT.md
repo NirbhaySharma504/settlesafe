@@ -175,25 +175,16 @@ never change). **Never put secrets in git.** All values below are locations, not
 - **Builds:** #26 user drill (fallback high, approved, failed closed at the API canary because Filebeat was down);
   #27 high (approved by Claude) shipped; #28 false p95 failure (fixed); #29 high, approved by Claude.
 
-## 6. What is left (in this order) — as of 2026-12-14 02:20 IST
-DEPTH D1–D7 are done. Docs: `report.md`, `runbook.md`, `demo-script.md`, `form-text.md` written; `results.md` has
-E2, E3, E5, E6, E7 final and E1 partial. Remaining:
-1. **E1** is running on the VM (`/opt/settlesafe-data/run-e1.sh`, log `/opt/settlesafe/reports/e1-run.out`, prints
-   `E1-DONE` at the end; 15 fault runs (TAG e1f) and 8 clean runs (TAG e1c), ~3 min each). When done:
-   - `scp ci/scripts/collect_results.py ss:/opt/settlesafe-data/`
-   - on the VM, `/opt/settlesafe-ci/venv/bin/python collect_results.py --faults /opt/settlesafe/reports/fault_experiment.jsonl --out-dir results-out`
-   - copy `results-out/*.json` into `docs/results/` and fill the E1 table in `results.md` from `e1_faults.json`
-     (rows tagged e1f-/e1c-): caught per layer, false rollbacks on clean (target 0), 0 duplicates, bucket-0 leftovers 0.
-   - Note: the E7 mutant rows are in the same file.
-   - Note: rounding-drift run 1 also tripped `volume_baseline`.
-2. **E4** is queued: `/opt/settlesafe-data/run-e4.sh` (same as `ci/scripts/hpa_experiment.sh`) starts by itself after
-   E1-DONE and writes `/opt/settlesafe/reports/e4/` (log ends `E4-DONE`, ~20 min). Then summarise it. Original plan:
-   - `kubectl -n settlesafe get hpa -w` while running the load Job `deploy/k8s/jobs/load-spike.yaml` (RATE=400, 5 min).
-   - Record replicas over time, p95 and throughput from `gen.summary` in ES, against the 2-replica baseline.
-   - Fill the E4 section of `results.md`.
-3. Update the E1/E4 lines in `report.md` §6 and tick B7 items in PROGRESS.
-4. The user records the demo and rehearses (Gate 5). Demo approvals are the user's; Claude may approve test-phase
-   Jenkins inputs only after the blocking checks pass (log each in PROGRESS).
+## 6. What is left — as of 2026-12-14 03:20 IST
+All of CORE B0–B6, DEPTH D1–D7 and the B7 experiments E1–E7 are done. The docs (`results.md`, `report.md`,
+`runbook.md`, `demo-script.md`, `form-text.md`) are final. Remaining, all the user's:
+1. Azure budget alerts ($30/$60) in the portal.
+2. The GitHub webhook (`http://<VM IP>:8080/github-webhook/`, content type json, push events) if it is not set. Builds
+   also start from Poll SCM H/5.
+3. Record the demo (full + per-scene clips) following `docs/demo-script.md`, then rehearse twice over Meet (Gate 5).
+   Demo approvals are the user's.
+4. Paste `docs/form-text.md` into the course form.
+Optional for an implementer: polish only. No new features; FREEZE applies.
 
 ## 7. Known issues and lessons
 - Jenkins: after a jenkins-role restart, job-dsl jobs may need POST `/reload` to appear. A new job's first build

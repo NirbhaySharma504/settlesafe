@@ -175,24 +175,24 @@ never change). **Never put secrets in git.** All values below are locations, not
 - **Builds:** #26 user drill (fallback high, approved, failed closed at the API canary because Filebeat was down);
   #27 high (approved by Claude) shipped; #28 false p95 failure (fixed); #29 high, approved by Claude.
 
-## 6. What is left (in this order) — as of 2026-12-14 02:08 IST
-DEPTH D1–D7 are all done (see PROGRESS). Remaining:
-1. **Check the latest settlesafe-main build** (generator no-keep-alive + API pool warm-up, commit 0b49cbe): the API
-   canary should now receive ~1/3 of `/payments`, with p95 close to stable. If it still fails, inspect per-path latency
-   in ES (`app-logs-*`, `event.dataset: app.request`, terms on `track` then `path`).
-2. **Run settlesafe-nightly once by hand** (POST `/job/settlesafe-nightly/build`; first run registers params) and
-   record misses.
-3. **B7 (reserved, never skip):**
-   - E1: `ci/scripts/fault_experiment.sh 3 skip-half rounding-drift timezone-slip dup-on-retry open-window` plus 8
-     clean runs (`… 8 clean`), on the VM in `/opt/settlesafe` with `PY=/opt/settlesafe-ci/venv/bin/python`
-     (~3 min per run; the canary mutex serialises it with builds). Results in `reports/fault_experiment.jsonl`.
-   - E2: done (`ml/models/risk_lr_v1.metrics.json`, `docs/figures/risk_effort_curve.png`); add risk_project_v1.
-   - E3: ≥ 10 real builds across tiers from `ci-builds-*` (tests run vs full, test seconds, selection mode/source).
-   - E4: HPA under `RATE=400` (`deploy/k8s/jobs/load-spike.yaml`): replicas, p95, throughput vs 2 fixed replicas.
-   - E5: zero-downtime probes from `ci.deploy` events (target 0 errors).
-   - E6/E7: done (numbers in PROGRESS D7).
-   - Write `docs/results.md`, `docs/report.md`, `docs/runbook.md`, `docs/demo-script.md`, course form text (PLAN §10,
-     only landed features); the user records and rehearses (demo approvals are the user's).
+## 6. What is left (in this order) — as of 2026-12-14 02:20 IST
+DEPTH D1–D7 are done. Docs: `report.md`, `runbook.md`, `demo-script.md`, `form-text.md` written; `results.md` has
+E2, E3, E5, E6, E7 final and E1 partial. Remaining:
+1. **E1** is running on the VM (`/opt/settlesafe-data/run-e1.sh`, log `/opt/settlesafe/reports/e1-run.out`, prints
+   `E1-DONE` at the end; 15 fault runs (TAG e1f) and 8 clean runs (TAG e1c), ~3 min each). When done:
+   - `scp ci/scripts/collect_results.py ss:/opt/settlesafe-data/`
+   - on the VM, `/opt/settlesafe-ci/venv/bin/python collect_results.py --faults /opt/settlesafe/reports/fault_experiment.jsonl --out-dir results-out`
+   - copy `results-out/*.json` into `docs/results/` and fill the E1 table in `results.md` from `e1_faults.json`
+     (rows tagged e1f-/e1c-): caught per layer, false rollbacks on clean (target 0), 0 duplicates, bucket-0 leftovers 0.
+   - Note: the E7 mutant rows are in the same file.
+   - Note: rounding-drift run 1 also tripped `volume_baseline`.
+2. **E4** (after E1, so the canary runs don't compete):
+   - `kubectl -n settlesafe get hpa -w` while running the load Job `deploy/k8s/jobs/load-spike.yaml` (RATE=400, 5 min).
+   - Record replicas over time, p95 and throughput from `gen.summary` in ES, against the 2-replica baseline.
+   - Fill the E4 section of `results.md`.
+3. Update the E1/E4 lines in `report.md` §6 and tick B7 items in PROGRESS.
+4. The user records the demo and rehearses (Gate 5). Demo approvals are the user's; Claude may approve test-phase
+   Jenkins inputs only after the blocking checks pass (log each in PROGRESS).
 
 ## 7. Known issues and lessons
 - Jenkins: after a jenkins-role restart, job-dsl jobs may need POST `/reload` to appear. A new job's first build

@@ -22,7 +22,7 @@ from app.common import config, db, money
 from app.common.logging import log
 
 #: Change this line to demo "commit → pipeline → change visible on refresh".
-BANNER_TEXT = "SettleSafe — settlements you can trust"
+BANNER_TEXT = "SettleSafe — every paisa reconciled"
 
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).with_name("templates")))

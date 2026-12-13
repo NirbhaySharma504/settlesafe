@@ -1,10 +1,10 @@
 # HANDOFF-50: SettleSafe (written at the 50% mark of the 5-hour usage window)
 
-Generated 2026-12-14 03:18 IST from commit fe16826. Standalone: read all of it.
+Generated 2026-12-14 03:50 IST from commit 22c2efe. Standalone: read all of it.
 Contains no secrets (locations only). Conventions: commit + push after every task, **no Co-Authored-By /
 Claude attribution lines**, check `git diff --cached | grep -iE "password|token|secret"` before committing.
 
-**In flight right now:** nothing: all build work (B0-B7 experiments, D1-D7, docs) is done; only the user's tasks remain (budget alerts, demo recording + rehearsal, form)
+**In flight right now:** nothing: all build work is done and main is green (#42); only the user's tasks remain (budget alerts, demo recording + rehearsal, form)
 
 ---
 
@@ -213,30 +213,29 @@ Optional for an implementer: polish only. No new features; FREEZE applies.
 ## Live status snapshot (VM)
 
 ```
-VM time: Mon Dec 14 03:18:11 IST 2026
- 03:18:11 up  5:01,  2 users,  load average: 3.27, 3.58, 4.24
+VM time: Mon Dec 14 03:50:52 IST 2026
+ 03:50:52 up  5:34,  2 users,  load average: 2.99, 2.07, 2.12
 kube-system deployment.apps/coredns 1/1 1
 kube-system deployment.apps/local-path-provisioner 1/1 1
 kube-system deployment.apps/metrics-server 1/1 1
 ml deployment.apps/ml-service 1/1 1
 settlesafe deployment.apps/payments-api 2/2 2
-settlesafe deployment.apps/payments-api-canary 1/1 1
 settlesafe deployment.apps/txn-generator 1/1 1
 vault deployment.apps/vault-agent-injector 1/1 1
-settlesafe statefulset.apps/postgres 1/1 4h27m
-vault statefulset.apps/vault 1/1 97m
+settlesafe statefulset.apps/postgres 1/1 5h
+vault statefulset.apps/vault 1/1 129m
 observability daemonset.apps/filebeat 1 1
 settlesafe cronjob.batch/recon * *
 settlesafe cronjob.batch/settlement-stable */2 *
 settlesafe horizontalpodautoscaler.autoscaling/payments-api Deployment/payments-api cpu:
 non-Running pods (excluding finished Jobs):
-observability   filebeat-rgb4k                                         0/1   OOMKilled   7 (6m27s ago)   113m
+settlesafe      txn-generator-576fc976d6-7gpqc                         1/1   Terminating   0     18m
 Vault sealed: false
 ml-service: {"testsel":"testsel_v3","risk":"risk_lr_v1","project":"risk_project_v1"}
-settlesafe-main #39 RUNNING fe16826: PROGRESS: webhook verified risk 0.4087 &rarr;  medium  &middot; tests 250/251 (model)  lines added = 155 raises risk (+0.74); days 
-settlesafe-main #38 SUCCESS 10c2223: results: E1 final (15/15 faults stopped, 0/8 false rollbacks, per-layer detection) risk 0.2665 &rarr;  low  &middot; tests 227/251 
-settlesafe-main #37 SUCCESS 18217bd: B7: E4 HPA experiment script (baseline pinned at 2 vs HPA 2-6, RATE=400), queued after E1 risk 0.2821 &rarr;  low  &middot; tests 2
-settlesafe-main #36 SUCCESS b0d04bf: PROGRESS: B7 report, E3/E5 done risk 0.6833 &rarr;  medium  &middot; tests 250/251 (model)  lines added = 1953 raises risk (+2.03);
+settlesafe-main #42 SUCCESS 22c2efe: Filebeat: harvester_limit 512, close inactive 30s (new canary pod's file starved behind the backlog in #41) risk 0.5778 &rarr;  med
+settlesafe-main #41 FAILURE af4280f: API CANARY FAILED [requests]
+settlesafe-main #40 FAILURE 303accf: API CANARY FAILED [requests]
+settlesafe-main #39 FAILURE fe16826: API CANARY FAILED [requests]
 settlesafe-ml #3 SUCCESS testsel_v4: refused (APFD 0.9463 vs 0.9470 (-0.0007) below the +0.01 bar)
 settlesafe-ml #2 SUCCESS testsel_v3: PROMOTED (APFD 0.9470 vs 0.9238 (+0.0232))
 settlesafe-ml #1 FAILURE 
@@ -490,6 +489,18 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
 | 2026-12-13 | Local Mac Postgres is 18 (Homebrew), not 16 | Already installed; only used for local tests. CI and k3s use PG 16 as planned. |
 
 ### Blockers / notes
+- **2026-12-14 03:40 IST, Filebeat OOM loop (builds #39/#40 API canary FAIL [requests], failed closed):**
+  - After E1/E7 there were about 450 container log files and 230 pods. Filebeat was OOM-killed within 4 s of every
+    start, even at 700Mi.
+  - Root cause: `add_kubernetes_metadata` was an *input-level* processor, which Filebeat instantiates per harvester,
+    each with its own pod watcher.
+  - Ruled out: a huge registry (an empty one also OOMed), long lines, log volume, Logstash/ES back-pressure.
+  - Fix: processors moved to the global level → steady ~100–130Mi, logs flowing, k8s metadata intact.
+  - Build #41 then failed [requests] with stable 2,684 / canary 0. The new canary pod's file was queued behind the
+    35-min backlog (harvester_limit 64, files held 2 m after EOF; ES 8 min behind). Fix: harvester_limit 512,
+    close inactive 30 s → ES within ~20 s, memory ~100Mi.
+  - **Verified by build #42 (03:50 IST) SUCCESS: API canary PASS, 746 canary / 1,470 stable requests, p95 6.8 vs 5.7 ms,
+    0 errors.**
 - 2026-12-14: while fixing ci-builds field types I lost today's `ci.build` documents (a reindex read an unrefreshed temp index). Restored builds #2–#10 from the archived `reports/build_event.json` artifacts with their original timestamps (`restored: true`). Builds #1 (failed before checkout) and one manual smoke event are gone.
 
 ---
@@ -743,7 +754,7 @@ Resolve a held batch: `ci/scripts/resolve_gate.sh <JUDGE_IMAGE> <BATCH_ID> appro
 ### Known failure modes
 | Symptom | Cause | Fix |
 |---|---|---|
-| API canary fails `requests` with 0 canary and 0 stable | Filebeat down (OOMKilled), no logs in ES | `kubectl -n observability get pods`. The limit is 700Mi; restart the DaemonSet. |
+| API canary fails `requests` with 0 canary and 0 stable | Filebeat down (OOMKilled), no logs in ES | `kubectl -n observability get pods`. Keep `add_kubernetes_metadata` a *global* processor: per-input copies multiply with the number of log files and OOM. Many finished Job pods can be removed with `kubectl -n settlesafe delete pod --field-selector=status.phase==Succeeded`. |
 | API canary p95 fails with unchanged code | CPU contention on the node, or the canary gets no real traffic | Check per-path latency by `track` in ES. The generator must not use keep-alive (`GEN_KEEPALIVE=0`). |
 | Builds keep scoring high | the diff since the last *successful* build is large | Expected after a failure. Get one green build. |
 | `needs_approval` on a clean build | the canary settled a catch-up window | Fixed: the baseline judges each window. If it recurs, check `per_window` in `gate_results.checks`. |

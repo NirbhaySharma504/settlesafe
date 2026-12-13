@@ -134,7 +134,8 @@ never change). **Never put secrets in git.** All values below are locations, not
   - #19 money path → medium, heuristic 193/204, 1-window canary pass.
   - #17 Jenkinsfile → medium, full suite.
   - #18 drill (`RISK_MODEL` → corrupt file) → fallback high, full suite, approval prompt. Unapproved after 15 min → "not deploying".
-  - Claude must NOT approve Jenkins inputs (the auto-mode classifier blocked it). The demo approval is the user's.
+  - From 01:25 IST 2026-12-14 the user authorised Claude to approve Jenkins inputs during testing (only after every
+    blocking money check passed; log each in PROGRESS). Demo-day approvals are the user's own.
 - **Risk model:** ApacheJIT, 106,674 commits, time split 80/20.
   - LR AUC 0.801, Brier 0.135; 52% of buggy commits caught at 20% effort. HGB AUC 0.812 (LR deployed).
   - Figure: `docs/figures/risk_effort_curve.png`.

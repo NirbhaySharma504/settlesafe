@@ -26,6 +26,8 @@ gitignored `ansible/secrets.yml` and `ansible/.secrets/` on the Mac.
 Roles can be run alone with `--tags common,docker,k3s,elk,vault,unseal,jenkins,app_deploy`.
 - `elk` imports the dashboards from the VM's checkout, which `common` updates. After a dashboard change, run
   `--tags common,elk`.
+- Logstash reads its pipeline from the same checkout with automatic reload, so `--tags common` alone applies a
+  pipeline change.
 - `jenkins` restarts Jenkins.
   - Wait for an idle pipeline first.
   - If a job-dsl job does not appear afterwards, POST `/reload` (Manage Jenkins → Reload Configuration from Disk).
@@ -47,6 +49,8 @@ Approve only when every *blocking* money check has passed and the flag is explai
 crumb:
 
 ```bash
+# on the VM
+P=$(sudo grep ^JENKINS_ADMIN_PASSWORD= /etc/default/jenkins-casc | cut -d= -f2-); J=http://127.0.0.1:8080
 CJ=$(mktemp); C=$(curl -s -c $CJ -u "admin:$P" "$J/crumbIssuer/api/json" | jq -r '.crumbRequestField+":"+.crumb')
 ID=$(curl -s -u "admin:$P" "$J/job/settlesafe-main/<N>/wfapi/pendingInputActions" | jq -r '.[0].id')
 curl -b $CJ -u "admin:$P" -H "$C" -X POST "$J/job/settlesafe-main/<N>/input/$ID/proceedEmpty"

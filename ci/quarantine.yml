@@ -1,0 +1,6 @@
+# Manually quarantined tests: they still run, in the non-blocking "Quarantined tests" stage, and their results are
+# logged to ci-tests. Tests flaky in > 5% of their last 30 runs are added automatically (ci/scripts/flaky.py), so
+# list a test here only to quarantine it ahead of the data. Safety tests are never quarantined.
+# Format: one "  - <pytest node id>  # reason" line per test under "quarantine:".
+quarantine:
+#  - tests/unit/test_example.py::test_slow_network  # times out on loaded CI agents

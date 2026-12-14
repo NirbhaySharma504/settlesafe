@@ -226,6 +226,14 @@ Notes: a corrupt model committed to git (#15/#16) is caught by the unit tests th
 - 2026-12-14 02:00 IST: after the jenkins role restart, job-dsl wrote settlesafe-ml/-nightly/-mutation to disk but
   Jenkins did not load them until "Reload configuration from disk" (POST /reload). Runbook note.
 
+- 2026-12-14 (Aaryan): flaky-test quarantine + infrastructure retry, to match the project description given to the TA.
+  `ci/scripts/flaky.py` (flip-rate rule over `ci-tests`: > 5% of the last 30 runs, at least 2 flakes; plus
+  `ci/quarantine.yml`; safety tests never quarantined; ES down → manual list), `tests/conftest.py` hooks (rerun log,
+  quarantine exclude/only), non-blocking "Quarantined tests" stage, 3 seeded flaky tests (`tests/flaky_seed/`),
+  `ci/scripts/triage.py` (infra / test / code) + `infraRetry` in the Jenkinsfile, `INJECT_INFRA_FAULT` drill,
+  2 Kibana panels on dashboard 3. Local: 274 tests pass (`-n 4 --reruns 1`, 3 seeded reruns), ruff clean.
+  **Not yet run in Jenkins on the VM.**
+
 ## Deviations from PLAN
 | When | What | Why |
 |---|---|---|

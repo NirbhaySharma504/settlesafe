@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import xml.etree.ElementTree as ET
 
@@ -32,12 +33,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--build-number", default="0")
     ap.add_argument("--job", default="settlesafe-main")
     ap.add_argument("--selected", default="", help="file with the selected test ids (one per line)")
+    ap.add_argument("--flaky-log", default="", help="file with ids of tests rerun after a failure (conftest)")
+    ap.add_argument("--quarantined", action="store_true", help="results of the non-blocking quarantine stage")
     args = ap.parse_args(argv)
     try:
         rows = parse_junit(args.junit)
     except (OSError, ET.ParseError) as exc:
         print(f"ship_junit: cannot read {args.junit}: {exc}", file=sys.stderr)
         return 0
+    rerun = set(open(args.flaky_log).read().split()) if args.flaky_log and os.path.exists(args.flaky_log) else set()
+    for r in rows:  # failed, then passed on the rerun → flaky in this run
+        r.update(flaky=r["test_id"] in rerun and r["outcome"] == "passed", quarantined=args.quarantined)
     events = [build_event("ci.test", {"build_number": args.build_number, "job": args.job, "selected": True, **r},
                           message=f"{r['test_id']} {r['outcome']}") for r in rows]
     sent = post(events)

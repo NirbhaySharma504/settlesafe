@@ -45,7 +45,8 @@ How each item in the course guidelines is met:
   reports `changed=0`) and tagged.
 - **Jenkins** (JCasC + job-dsl, `ci/Jenkinsfile`), triggered by the GitHub webhook:
   1. change features → risk tier → test plan
-  2. ruff → pytest (xdist, per-worker databases, JUnit shipped to ES)
+  2. ruff → pytest (xdist, per-worker databases, one automatic rerun, JUnit shipped to ES) → quarantined flaky tests
+     in a separate non-blocking stage
   3. Docker build → push `hades504/settlesafe:<build>-<sha7>` (Docker Hub credentials from Vault via AppRole)
   4. schema migration Job
   5. high-risk approval
@@ -53,6 +54,9 @@ How each item in the course guidelines is met:
   7. API canary / rolling update (zero downtime: maxUnavailable 0, readiness probes, a prober counts errors)
   8. promote the batch images
   9. `ci.build` / `ci.deploy` events
+
+  Every step that touches the network or Docker (dependencies, CI database, tests, image build, push) fails through a
+  triage step: infrastructure failures are retried once, test and code failures stop the build (§5).
 - **Logs**: JSON lines → Filebeat DaemonSet → Logstash → Elasticsearch → Kibana. There are four dashboards: app activity,
   settlement health, CI & deployments, models.
 - **Vault** (standalone, file storage on a PVC, unsealed from the operator's machine with `--tags unseal`):
@@ -126,6 +130,15 @@ Elasticsearch:
   - `settlesafe-ml` retrains, evaluates against the serving model and promotes only on a +0.01 gain: one promotion and
     one refusal are logged.
   - `settlesafe-nightly` runs the full suite and reports any failing test the adaptive plan skipped.
+- **Flaky tests and failure triage.**
+  - A test that fails and then passes on its automatic rerun passes the build and is logged as flaky in `ci-tests`.
+  - A test flaky in more than 5% of its last 30 runs (at least twice), or listed in `ci/quarantine.yml`, is
+    quarantined: it leaves the blocking test stage and runs in a non-blocking stage whose results are still logged.
+    Safety tests are never quarantined.
+  - Three deliberately timing-dependent tests (`tests/flaky_seed/`) seed the detector for evaluation.
+  - A failed step's log is labelled `infra` (registry timeouts, Docker or cluster unreachable, OOM, disk full), `test`
+    or `code`. Infrastructure failures are retried once; the label and retry count are recorded on the build.
+    A build parameter injects a Docker Hub timeout to demonstrate the retry.
 
 ## 6. Results (summary; details in `docs/results.md`)
 - **E1 silent faults (23 real canary runs).**
@@ -152,6 +165,10 @@ Elasticsearch:
   - p95 fell 17% and there were 0 errors in 127,847 requests.
   - Throughput is capped by the single 4-vCPU node: 272 vs 256 req/s.
 - **E5 zero downtime:** 26 deploys, 12,699 probes during rollouts, **0 errors**.
+- **Flaky quarantine and triage:** verified in the local suite (the three seeded tests fail once and pass on rerun
+  under `-n 4`; quarantine exclude/only selection; triage labels), with 18 unit tests. Pipeline-level numbers
+  (seeded tests detected and quarantined, injected infrastructure failure retried) are recorded in `docs/results.md`
+  once the builds have run.
 
 ## 7. Engineering notes and deviations
 Each deviation was found in testing and fixed with a test (full log in `docs/PROGRESS.md`):
@@ -169,4 +186,7 @@ Each deviation was found in testing and fixed with a test (full log in `docs/PRO
 - The project risk model is trained on synthetic mutants, whose diff shape correlates with the label. It is therefore
   only allowed to raise risk; real deploy outcomes should replace it as they accumulate.
 - Elasticsearch runs without security and is reachable only through an SSH tunnel.
+- Flaky detection and failure triage are rule-based (flip rate; log patterns), not learned models: the project has too
+  few real flaky tests and infrastructure failures to train on. The labelled history in `ci-tests` and `ci-builds` is
+  the training data a model would use later.
 - Next steps: multi-node k3s; Vault auto-unseal; a gate on reconciliation with the bank's (simulated) settlement file.

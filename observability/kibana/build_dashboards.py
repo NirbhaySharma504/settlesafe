@@ -150,6 +150,12 @@ CI = [
            count_col("failed tests")),
     metric("ss-ci-nightly-misses", "Nightly misses: failing tests the adaptive plan skipped", "ci-tests",
            "event.dataset : \"ci.nightly\"", agg_col("sum", "misses", "misses")),
+    table("ss-ci-flaky", "Flaky and quarantined tests (passed only on rerun / non-blocking)", "ci-tests",
+          "flaky : true or quarantined : true",
+          {"t": terms_col("test_id", "n", 20, "test"), "q": terms_col("quarantined", "n", 2, "quarantined", dtype="boolean"),
+           "o": terms_col("outcome", "n", 3, "outcome"), "n": count_col("runs")}),
+    donut("ss-ci-triage", "Failed builds by triage label (infra is retried once)", "ci-builds", "not result : SUCCESS",
+          terms_col("failure_class", "m", 6, "triage label")),
 ]
 
 

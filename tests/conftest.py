@@ -27,6 +27,30 @@ from app.common.seed import seed_merchants
 TABLES = "gate_results, recon_results, shadow_payouts, payouts, settlement_batches, transactions"
 
 
+# --------------------------------------------------------------------------- flaky-test quarantine (CI)
+# FLAKY_LOG: append the node id of every test that failed and is rerun (pytest-rerunfailures outcome "rerun").
+# QUARANTINE_FILE + QUARANTINE_MODE=exclude|only: drop the quarantined tests, or run only them.
+
+def pytest_runtest_logreport(report):
+    path = os.environ.get("FLAKY_LOG")
+    if path and report.outcome == "rerun":
+        with open(path, "a") as fh:
+            fh.write(report.nodeid + "\n")
+
+
+def pytest_collection_modifyitems(config, items):
+    path = os.environ.get("QUARANTINE_FILE")
+    if not path or not os.path.exists(path):
+        return
+    quarantined = {ln.strip() for ln in open(path) if ln.strip()}
+    only = os.environ.get("QUARANTINE_MODE") == "only"
+    keep = [i for i in items if (i.nodeid in quarantined) == only]
+    if len(keep) != len(items):
+        kept = {id(i) for i in keep}
+        config.hook.pytest_deselected(items=[i for i in items if id(i) not in kept])
+        items[:] = keep
+
+
 def _base_url() -> str | None:
     return os.environ.get("TEST_DATABASE_URL")
 

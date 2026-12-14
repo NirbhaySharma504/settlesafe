@@ -56,7 +56,20 @@ ID=$(curl -s -u "admin:$P" "$J/job/settlesafe-main/<N>/wfapi/pendingInputActions
 curl -b $CJ -u "admin:$P" -H "$C" -X POST "$J/job/settlesafe-main/<N>/input/$ID/proceedEmpty"
 ```
 
+### Flaky tests and infrastructure retries
+- **Flaky:** a test that fails and then passes on its automatic rerun passes the build and is logged in `ci-tests`
+  with `flaky: true`. Tests flaky in > 5% of their last 30 runs (at least twice), plus anything listed in
+  `ci/quarantine.yml`, are quarantined: left out of the blocking Test stage and run in the non-blocking
+  "Quarantined tests" stage. Safety tests are never quarantined. `tests/flaky_seed/` holds 3 deliberately
+  timing-dependent tests (flaky only when `FLAKY_SEED=1`, which the main pipeline sets).
+- **Infrastructure:** every pipeline shell step that touches the network or Docker (deps, lint, CI DB, tests, image
+  build, push) runs through `infraRetry`. On failure, `ci/scripts/triage.py` labels the log `infra` (retried once
+  after 15 s), `test` or `code`. The label is recorded as `failure_class`; retries as `infra_retries`.
+
 ### Drills
+- **Infrastructure failure** (triage labels it infra and retries it):
+  - Build with Parameters, tick `INJECT_INFRA_FAULT`. The first Docker Hub push fails with a TLS timeout; the log
+    shows `triage: infra` and the retry; the build goes green with `infra_retries: 1`.
 - **Corrupt risk model** (falls back to tier high and still ships):
   - Build with Parameters, `RISK_MODEL=/var/lib/jenkins/settlesafe-history/corrupt-model.joblib`.
   - Expect fallback high, the full suite, then the Deploy prompt.

@@ -11,6 +11,7 @@
    - An explainable commit-risk model, pre-trained on 106k ApacheJIT commits (AUC 0.80) and refined on a 439-commit mutation corpus, combines with payment-specific guardrails to set each release's tier.
    - The tier decides how many tests run, how long the canaries are, and whether a human approves.
    - A test-failure model ranks the tests: it finds a failing test within the first 10% of tests for 83% of breaking changes.
+   - Flaky tests (fail, then pass on rerun) are detected from their flip rate over recent runs and quarantined to a non-blocking stage, so they no longer block builds. Failed steps are triaged from their logs, and infrastructure failures (registry timeouts, Docker or cluster errors) are retried automatically before images are pushed to Docker Hub.
    - Both models are served by an ml-service with automatic fallbacks, and a new model is promoted only when it beats the current one.
 3. **A reconciliation-aware settlement canary.**
    - New code settles 10% of merchants with payouts held. The trusted stable version then checks that work with self-checks, an independent recompute, a shadow diff and a volume baseline.

@@ -15,3 +15,4 @@ jenkins_plugins:
   - credentials-binding
   - timestamper
   - ws-cleanup
+  - antisamy-markup-formatter

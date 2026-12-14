@@ -3,6 +3,10 @@ jenkins:
   systemMessage: "SettleSafe CI: GitHub webhook → tests → Docker Hub → k3s → settlement canary"
   numExecutors: 2
   mode: NORMAL
+  # "Safe HTML" (antisamy plugin): build descriptions render their <b>/<br>, scripts are stripped
+  markupFormatter:
+    rawHtml:
+      disableSyntaxHighlighting: false
   securityRealm:
     local:
       allowsSignup: false

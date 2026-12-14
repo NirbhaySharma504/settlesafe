@@ -1,4 +1,4 @@
-from ci.scripts.collect_results import e1, e5
+from ci.scripts.collect_results import e1, e5, since
 
 
 def test_e1_aggregates_layers_and_outcomes():
@@ -14,3 +14,9 @@ def test_e1_aggregates_layers_and_outcomes():
 
 def test_e5_reads_zero_downtime():
     assert e5([{"build_number": "32", "zero_downtime": {"probes": 119, "errors": 0}}])[0]["errors"] == 0
+
+
+def test_since_keeps_only_the_main_batch():
+    rows = [{"scope_end": "2026-12-13T18:26:00Z"}, {"scope_end": "2026-12-13T20:40:00Z"}, {"scope_end": None}]
+    assert since(rows, "2026-12-13T20:40:00Z") == [{"scope_end": "2026-12-13T20:40:00Z"}]
+    assert since(rows, "") == rows

@@ -1,7 +1,6 @@
 # SettleSafe: evaluation results (PLAN §8)
 
-Every number here comes from a script in the repo, run on the project VM. Raw data is in `docs/results/` and
-`/opt/settlesafe/reports/fault_experiment.jsonl` on the VM.
+Every number here comes from a script in the repo, run on the project VM. Raw data is in `docs/results/`.
 
 ## E1: Which gate layer catches which silent fault?
 Setup: `ci/scripts/fault_experiment.sh 3 skip-half rounding-drift timezone-slip dup-on-retry open-window` (TAG e1f),
@@ -9,7 +8,9 @@ then `… 8 clean` (TAG e1c), run 2026-12-14 02:10–03:00 IST.
 - Each run is a real settlement canary on bucket 0 (10% of merchants) with payouts held.
 - The judge Jobs run the stable image.
 - Afterwards, SQL checks for live duplicate payouts and for bucket-0 transactions left unsettled.
-- Raw rows: `/opt/settlesafe/reports/fault_experiment.jsonl` (VM) and `docs/results/e1_faults.json`.
+- Raw rows: `docs/results/fault_experiment.jsonl` (all 38 canary runs, a copy of the VM's
+  `reports/fault_experiment.jsonl`). Rows before 20:40Z are trial runs and the E7 mutants.
+- This table: `docs/results/e1_faults.json`, the 23 runs from 20:40Z (`collect_results --since 2026-12-13T20:40:00Z`).
 
 Every fault passes the full test suite, and in **all 15 fault runs Kubernetes reported the canary Job `Complete`**.
 A standard error/latency canary would have released every one.

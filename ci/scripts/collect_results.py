@@ -25,6 +25,11 @@ def es_docs(es: str, index: str, query: str, size: int = 500) -> list[dict]:
     return [h["_source"] for h in r.json()["hits"]["hits"]]
 
 
+def since(rows: list[dict], start: str) -> list[dict]:
+    """Rows of one experiment batch: scope_end (ISO, UTC 'Z') at or after start; all rows if start is empty."""
+    return [r for r in rows if not start or (r.get("scope_end") or "") >= start]
+
+
 def e1(rows: list[dict]) -> dict:
     by: dict[str, dict] = defaultdict(lambda: {"runs": 0, "caught": 0, "voided": 0, "released": 0, "layers": Counter(),
                                                "job_complete": 0, "dups": 0, "bucket0_left": 0, "seconds": []})
@@ -67,12 +72,12 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--es", default="http://127.0.0.1:9200")
     ap.add_argument("--faults", default="reports/fault_experiment.jsonl")
-    ap.add_argument("--tag-prefix", default="", help="only E1 rows whose run id starts with this (unused if empty)")
+    ap.add_argument("--since", default="", help="only E1 rows with scope_end >= this ISO time (e.g. the main batch)")
     ap.add_argument("--out-dir", default="docs/results")
     args = ap.parse_args(argv)
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    rows = [json.loads(ln) for ln in open(args.faults) if ln.strip()]
+    rows = since([json.loads(ln) for ln in open(args.faults) if ln.strip()], args.since)
     (out / "e1_faults.json").write_text(json.dumps(e1(rows), indent=2))
     (out / "e3_builds.json").write_text(json.dumps(e3(es_docs(args.es, "ci-builds-*", "event.dataset:ci.build")),
                                                    indent=2))

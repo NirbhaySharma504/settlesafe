@@ -27,6 +27,20 @@ money reconciles**. It also uses ML to decide how much each change is tested and
 ## 3. Platform and pipeline (rubric: working pipeline)
 One Azure VM (D4as_v4, Ubuntu 24.04) runs k3s, Jenkins, ELK (Compose) and Vault. The Macs are thin clients.
 
+How each item in the course guidelines is met:
+
+| Guideline | Where |
+|---|---|
+| Git + GitHub | public repo, faults on `faults/*` branches |
+| Jenkins, GitHub hook trigger for GITScm polling, pipelines | `settlesafe-main` (webhook), `-ml`, `-nightly`, `-mutation`; JCasC + job-dsl |
+| Docker + Docker Compose | one app image per build on Docker Hub. Compose runs ELK (`deploy/elk/`), a fresh Postgres for every CI test run (`deploy/docker-compose.ci.yml`) and the local stack (`deploy/docker-compose.yml`) |
+| Ansible playbooks, modular roles | `ansible/site.yml`, 7 roles |
+| Kubernetes + HPA | k3s; `payments-api` HPA 2–6 (E4) |
+| ELK + Kibana | Filebeat → Logstash → ES → 4 Kibana dashboards |
+| Vault | dynamic DB users, KV, AppRole for Jenkins |
+| Live patching (no downtime) | rolling updates + API canary; 0 errors across 26 deploys (E5) |
+| Domain | Finance: integer paise, idempotent payouts, reconciliation, held money |
+
 - **Ansible** (`ansible/site.yml`): roles `common, docker, k3s, elk, vault, jenkins, app_deploy`, all idempotent (a re-run
   reports `changed=0`) and tagged.
 - **Jenkins** (JCasC + job-dsl, `ci/Jenkinsfile`), triggered by the GitHub webhook:

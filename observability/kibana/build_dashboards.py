@@ -148,6 +148,8 @@ CI = [
        {"x": date_col(), "y": agg_col("max", "commit_to_live_s", "commit to live s")}, ["y"], series="bar"),
     metric("ss-ci-test-failures", "Failed test executions, selected range", "ci-tests", "outcome : failed",
            count_col("failed tests")),
+    metric("ss-ci-nightly-misses", "Nightly misses: failing tests the adaptive plan skipped", "ci-tests",
+           "event.dataset : \"ci.nightly\"", agg_col("sum", "misses", "misses")),
 ]
 
 

@@ -62,8 +62,8 @@ Source: `docs/results/e3_builds.json`, 32 `ci.build` events (`settlesafe-main` #
 
 | Plan | Builds | Tests run / total (mean) | Notes |
 |---|---|---|---|
-| Full suite (high tier, or shared code changed: `app/common`, `ci/`, requirements) | 22 | 100% | 6 of these failed: tests, gate, API canary |
-| Import-graph heuristic (base) | 6 | 77% (range 25–97%) | #23 ran 58/231 tests |
+| Full suite (high tier, or shared code changed: `app/common`, `ci/`, requirements) | 24 | 100% | #2–#9 ran before the risk stage existed. 7 failed: tests (#15, #16), API canary (#26, #28, #30), approval not given (#18), pipeline script error (#10) |
+| Import-graph heuristic (base) | 6 | 80% (range 25–97%) | #23 ran 58/231 tests |
 | Test-failure model (ml-service) | 2 | 85% (212/249) | #32, #33 low tier |
 
 Findings:

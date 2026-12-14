@@ -22,7 +22,7 @@ def misses(results: list[dict], selected: list[str], mode: str) -> dict:
         chosen = set(selected)
         missed = [t for t in failing if t not in chosen]
     return {"tests_run": len(results), "failing": failing, "missed": missed, "misses": len(missed),
-            "selection_mode": mode, "selected": len(selected)}
+            "selection_mode": mode, "tests_selected": len(selected)}  # not "selected": that is a per-test bool in ci-tests
 
 
 def main(argv: list[str] | None = None) -> int:

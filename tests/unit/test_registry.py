@@ -44,3 +44,4 @@ def test_nightly_misses_only_count_unselected_failures():
     m = misses(res, ["a", "c"], "heuristic")
     assert m["missed"] == ["b"] and m["misses"] == 1 and m["failing"] == ["a", "b"]
     assert misses(res, [], "full")["misses"] == 0
+    assert m["tests_selected"] == 2 and "selected" not in m  # ci-tests maps "selected" as a per-test boolean

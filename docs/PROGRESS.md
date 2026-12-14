@@ -12,7 +12,11 @@
 | FREEZE (T+46) | 2026-12-15 17:40 | No new features. B7 only |
 
 **Current block:** DEPTH (D1 done; next D2 mutation corpus)
-**Current status:** Gates B2, 1, 2 and 3 green (Gate 3: 2026-12-14 00:05 IST, far ahead of CP2). Gate 4 green 2026-12-14 00:40 IST (T+5 h). D1 done. Next: D2 (mutation corpus, run in the background) with D5/D6 alongside.
+**Current status (2026-12-14 11:15 IST):**
+
+- All gates (B2, 1–4) are green and CORE B0–B6 plus DEPTH D1–D7 are done.
+- B7 experiments E1–E7 and all docs are final.
+- Left for the team: budget alerts, recording, two rehearsals (Gate 5), course form.
 
 ## Facts (fill in as they become known; never put secrets here)
 | Item | Value |

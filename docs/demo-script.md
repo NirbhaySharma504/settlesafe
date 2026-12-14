@@ -23,7 +23,7 @@ The teammate keeps a tunnel open as backup presenter. Approvals in the demo are 
 | 1 | IaC (1 min) | `ansible-playbook … site.yml` second run | roles common/docker/k3s/elk/vault/jenkins/app_deploy; `changed=0`; Vault is standalone and unsealed from the Mac |
 | 2 | Low-risk change (2 min) | push the banner change | Jenkins: risk **low** + 3 reasons, tests X/Y (source ml-service), image on Docker Hub, rolling update; refresh dashboard: new banner, build #, 0 generator errors |
 | 3 | Secrets (1 min) | Jenkinsfile `withVault`; `kubectl exec … cat /vault/secrets/db` (masked) | no secrets in git; API pod's DB user is a **dynamic** `v-kubernet-…` role valid 1 h (`select rolname, rolvaliduntil from pg_roles`) |
-| 4 | Scaling (1 min) | `kubectl create job load --from=…load-spike` (RATE=400) | HPA 2 → 4+ in dashboard 1 / `kubectl get hpa -w` |
+| 4 | Scaling (1 min) | on the VM in `/opt/settlesafe`: `IMAGE=$(kubectl -n settlesafe get deploy txn-generator -o jsonpath='{..image}') RATE=400 DURATION=300 NAME=demo envsubst '$IMAGE $RATE $DURATION $NAME' < deploy/k8s/jobs/load-spike.yaml \| kubectl apply -f -` | `kubectl -n settlesafe get hpa -w`: 2 → 6 within ~30 s, 0 generator errors (E4) |
 | 5 | The silent bug (3 min) | merge `faults/skip-half` | tier ≥ medium; **all tests pass**; canary Job **Completed** in the terminal; gate FAIL [count, amount, checksum, recon, shadow]; payouts voided; bucket 0 re-settled by stable; Jenkins red with the reason; dashboard 2 |
 | 6 | What self-checks can't see (2 min) | merge `faults/timezone-slip` | the candidate settles **0 of 0**, so self-checks pass; the shadow diff + volume baseline (judged by the *stable* image) catch it |
 | 7 | Recovery (1 min) | revert the fault | canary PASS → payouts released |

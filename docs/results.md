@@ -47,7 +47,7 @@ Data: ApacheJIT, 106,674 commits, time-ordered 80/20 split. Features: Kamei metr
 | Model | AUC | Brier | Buggy commits caught when flagging 20% |
 |---|---|---|---|
 | Calibrated LR (deployed, explainable) | **0.801** | 0.135 | **52%** |
-| HistGradientBoosting | 0.812 | — | — |
+| HistGradientBoosting | 0.812 | 0.136 | 53% |
 | Random gating | 0.5 | — | 20% |
 
 Figure: `docs/figures/risk_effort_curve.png`. Tier shares on the test split: low 57%, medium 37%, high 6%.
@@ -87,7 +87,7 @@ The replica count was sampled every 15 s. Raw data: `docs/results/e4/`.
 | Replicas | 2 | **6** (desired 6 at the first sample, all 6 Ready within 31 s); back to 2 within ~1 min of the load ending |
 | API CPU (% of request) | 220–339% (saturated) | ~90–120% |
 | Throughput achieved | 256 req/s | 272 req/s (+6%) |
-| p95 latency (median of the 10 s windows) | 793 ms | **657 ms (−17%)** |
+| p95 latency (median of the 10 s windows; even count → upper middle value) | 793 ms | **657 ms (−17%)** |
 | p95 worst 10 s window | 1,560 ms | 1,347 ms |
 | Requests / errors (non-2xx + connection) | 46,177 / **0** | 81,670 / **0** |
 
@@ -121,6 +121,8 @@ Data:
 | Import-graph heuristic (CORE base) | 0.939 | 0.83 | 1.00 | 1.00 |
 | HistGradientBoosting | 0.759 | 0.38 | 0.77 | 0.82 |
 | Random order | 0.782 | 0.51 | 0.76 | 0.88 |
+
+Source: `docs/results/e6_testsel_v3_metrics.json` (the serving model's metrics, from ml-service `/model-info`).
 
 Model lifecycle (`settlesafe-ml`):
 - testsel_v3 **promoted** (APFD 0.947 vs serving 0.924, +0.023).

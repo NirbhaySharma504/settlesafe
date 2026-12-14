@@ -1,0 +1,34 @@
+{
+  "version": "testsel_v3",
+  "metrics": {
+    "hgb": {
+      "n": 185,
+      "apfd": 0.7591,
+      "caught_at_10": 0.3838,
+      "caught_at_30": 0.773,
+      "caught_at_60": 0.8162
+    },
+    "lr": {
+      "n": 185,
+      "apfd": 0.947,
+      "caught_at_10": 0.8324,
+      "caught_at_30": 1.0,
+      "caught_at_60": 1.0
+    },
+    "random": {
+      "n": 185,
+      "apfd": 0.7819,
+      "caught_at_10": 0.5081,
+      "caught_at_30": 0.7568,
+      "caught_at_60": 0.8757
+    },
+    "heuristic_import_graph": {
+      "n": 185,
+      "apfd": 0.9392,
+      "caught_at_10": 0.827,
+      "caught_at_30": 1.0,
+      "caught_at_60": 1.0
+    }
+  },
+  "deployed": "lr"
+}

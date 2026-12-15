@@ -25,3 +25,9 @@ ml/data/
 .DS_Store
 .idea/
 .vscode/
+
+# Local planning notes and agent instructions (not part of the deliverable)
+CLAUDE.md
+docs/PLAN.md
+docs/PROGRESS.md
+docs/handoff/

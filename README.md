@@ -33,8 +33,6 @@ SettleSafe is a UPI-style payment-settlement service, shipped by a Jenkins pipel
 - Results: [docs/results.md](docs/results.md)
 - Runbook: [docs/runbook.md](docs/runbook.md)
 - Demo script: [docs/demo-script.md](docs/demo-script.md)
-- Design and build plan: [docs/PLAN.md](docs/PLAN.md)
-- Build log: [docs/PROGRESS.md](docs/PROGRESS.md)
 
 **Team goldbergs (CSE 816):**
 - Nirbhay Sharma (IMT2023103)

@@ -1,7 +1,7 @@
 # SettleSafe: Smart CI/CD That Catches Silent Payment Failures
 
 CSE 816 (Software Production Engineering), final project. Team goldbergs: Nirbhay Sharma, Aaryan Antala.
-Repository: `github.com/NirbhaySharma504/settlesafe`. Numbers come from `docs/results.md`; how to operate it is in
+Repository: https://github.com/AaryanAntala/SettleSafe. Numbers come from `docs/results.md`; how to operate it is in
 `docs/runbook.md`.
 
 ## 1. Problem
@@ -158,7 +158,7 @@ Elasticsearch:
     It is fixed: a failed candidate Job now always stops the release.
 - **E3 adaptive testing:**
   - Most of tonight's builds touched shared code, so the policy forced the full suite.
-  - Selected plans ran 77–85% of the tests.
+  - The 8 selected plans ran 25–97% of the tests (mean 81%); the two model-driven plans ran 85%.
   - The nightly full run found 0 failing tests that a plan had skipped.
 - **E4 scaling:**
   - Under 400 req/s the HPA went from 2 to 6 replicas within 31 s and back to 2 after the load.
@@ -166,12 +166,12 @@ Elasticsearch:
   - Throughput is capped by the single 4-vCPU node: 272 vs 256 req/s.
 - **E5 zero downtime:** 26 deploys, 12,699 probes during rollouts, **0 errors**.
 - **Flaky quarantine and triage:** verified in the local suite (the three seeded tests fail once and pass on rerun
-  under `-n 4`; quarantine exclude/only selection; triage labels), with 18 unit tests. Pipeline-level numbers
-  (seeded tests detected and quarantined, injected infrastructure failure retried) are recorded in `docs/results.md`
-  once the builds have run.
+  under `-n 4`; quarantine exclude/only selection; triage labels), with 19 unit tests. Pipeline-level numbers
+  (seeded tests detected and quarantined, an injected infrastructure failure retried) are not part of the measured
+  experiments E1–E7; the mechanism is shown live in the demo (§5).
 
 ## 7. Engineering notes and deviations
-Each deviation was found in testing and fixed with a test (full log in `docs/PROGRESS.md`):
+Each deviation was found in testing and fixed with a test:
 - **Volume baseline:** it originally judged a catch-up batch spanning two windows as one window; it now judges each
   window.
 - **Load-generator traffic:** HTTP keep-alive pinned the traffic to old pods, so the API canary saw almost no traffic.
